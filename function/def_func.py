@@ -8,34 +8,59 @@ def calculate(arg):
 
     
 print(calculate(81))
-print(type(calculate(81)))#<class 'tuple'> 多个返回值以元组的形式返回
+print(type(calculate(81)))  #<class 'tuple'> 多个返回值以元组的形式返回
 
-
-def cal(x,n=4):#可以有默认参数
+#默认参数
+def cal(x,n=4):
     s = 1
     while(n>0):
         n=n-1
         s = s*x
     return s
-
 print(cal(10))
 
 
 
+#默认参数自动赋值累加
 def append(L=[]):
     L.append("END")
     return L
-
 print(append())
-print(append())#两次
+print(append())  #这里 L=[]初始化后会被记住
 print(append([1,2,3]))
 
+
 #可变参数
-def functoadd(*nums):#*是会收集多个元素形成元组，所以[1,2,3]只会被当作元组的一个元素，for循环只执行一次
-    res =0
-    for num in nums:
+def functoadd(*nums):  #*是会收集多个元素形成元组（tuple），所以[1,2,3]只会被当作元组的一个元素，for循环只执行一次
+    res = 0
+    for num in nums: #如果调用为functoadd([1,2,3]  函数内部收到  nums = ([1, 2, 3],)  # 元组里只有一个元素：一个列表
         res  += num
     return res
-print(functoadd([1,2,3]))
+
+print(functoadd(*[1,2,3]))#*[1, 2, 3] 在函数调用中，是把列表展开成三个独立的位置参数，位置参数，就是调用函数时，靠“排列顺序”来对应函数参数的传参方式
 
 
+
+#关键字参数
+def person(name,age,**kv):
+    print('name',name,'age',age,'other',kv)
+
+
+person('haowang',29,job='coder',mum='xuliangzhi') #'job': 'coder'是字典内部的写法，而函数调用： 参数名=值。
+                                                  #**kv 把额外的关键字参数 job='coder' 收集成字典：kv = {'job':'coder'}
+
+person('haowang',29,**{'job':'coder'}) #如果你已经有一个字典，就在调用时用 **展开
+
+
+
+
+#命名关键字参数
+def person(name,age,*,city='beijing',job):
+    print('name',name,'age',age,'city',city,'job',job)
+
+person('chenyansong',30,city='shanghai',job='js')
+
+
+#这5种参数都可以组合使用。但是请注意，参数定义的顺序必须是：必选参数、默认参数、可变参数、命名关键字参数和关键字参数。
+def f1(a, b, c=0, *args, **kw):
+    print('a =', a, 'b =', b, 'c =', c, 'args =', args, 'kw =', kw)
