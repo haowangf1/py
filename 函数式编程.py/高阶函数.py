@@ -29,7 +29,6 @@ print(red)
 
 
 
-
 #filter
 #filter得到一个迭代器Iterator，是惰性加载的，需要next迭代
 def fil(x):
