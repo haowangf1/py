@@ -1,5 +1,9 @@
 """
 NumPy 可以理解为：提供“适合数学计算的数组”，不用逐个写循环，就能处理一整组数。
+
+
+np.array(object, dtype=None, *, copy=True, order='K',subok=False, ndmin=0, like=None)
+需要关注的几个参数,用关键字参数定义,np.array(数据, dtype=元素类型, ndmin=最少维度数)
 """
 
 
@@ -273,10 +277,40 @@ print(w.T)#专置
 
 
 
+"""
+8.维度
+ndmin=2 指有两个维度 行列, 而不是固定几行几列
+"""
+print("8.维度")
+
+input_list = [1,2,3]
+
+a_dim1 =  np.array(input_list)
+print(a_dim1.shape)#(3,) 一维度，三个元素
+print(a_dim1)
+
+a_dim2 =  np.array(input_list,dtype=int,ndmin=2)
+print(a_dim2.shape)#(1, 3)二维，一行三列
+print(a_dim2)
+
+print(a_dim2.T.shape)#(3, 1) 二维，三行一列
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 """
-8.常用计算函数
+9.常用计算函数
 表中x是指一个 ndarray
 | 接口 | 含义 | 用途 |
 |---|---|---|
