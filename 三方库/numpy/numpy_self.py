@@ -287,15 +287,21 @@ input_list = [1,2,3]
 
 a_dim1 =  np.array(input_list)
 print(a_dim1.shape)#(3,) 一维度，三个元素
-print(a_dim1)
+print(a_dim1)#[1 2 3]
 
 a_dim2 =  np.array(input_list,dtype=int,ndmin=2)
 print(a_dim2.shape)#(1, 3)二维，一行三列
-print(a_dim2)
+print(a_dim2)#[[1 2 3]]
 
 print(a_dim2.T.shape)#(3, 1) 二维，三行一列
 
 
+"""
+[[1]
+ [2]
+ [3]]
+"""
+print(a_dim2.T) 
 
 
 

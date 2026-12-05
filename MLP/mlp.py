@@ -20,8 +20,7 @@ class mlp:
     
 
     def query(self,input_list):
-        input_array = np.array(input_list,ndmin=2)
-        input_array = input_array.T
+        input_array = np.array(input_list,ndmin=2).T
 
         hidres = self.weight_input_hidden @ input_array
         hidres = self.activation_function(hidres)
@@ -34,9 +33,34 @@ class mlp:
 
 
     def train(self,input_list,target_list):
-        pass
+        inputarray = np.array(input_list,ndmin=2).T
+        targetarray = np.array(target_list,ndmin=2).T
+
+        hiddeninput = self.weight_input_hidden @  inputarray 
+        hiddenoutput = self.activation_function(hiddeninput)
+
+        outinput = self.weight_hidden_output @  hiddenoutput 
+        finallyoutput = self.activation_function(outinput)
+
+        """
+        核心规律：
+        - 正向传播:who @ hidden_outputs
+        - 反向传播:who.T @ output_errors
+        """
+        output_errors  =  targetarray -  finallyoutput #输出层误差
+        hidden_errors  =  self.weight_hidden_output.T @ output_errors
+
+        """
+        output_errors * finallyoutput(1-finallyoutput)  @ hiddenoutput.T) 
+        计算的是误差函数对权重矩阵中每一个权重的偏导数的相反数 ，再乘self.lrate形成 一个梯度矩阵
+        """
+        self.weight_hidden_output += self.lrate* (output_errors * finallyoutput*(1-finallyoutput)  @ hiddenoutput.T) 
+        self.weight_input_hidden  += self.lrate* (hidden_errors* hiddenoutput*(1-hiddenoutput) @ inputarray.T )
+        
 
 
 
-m = mlp(8,4,2,0.01)
-print(m.query([1,2,3,4,1,1,1,1]))
+
+
+m = mlp(784,200,10,0.1)
+print(m.query(list(range(0,784))))

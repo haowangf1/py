@@ -1,7 +1,7 @@
-import cal
-import tool #模块可以以目录形式存在（含__init__.py文件和实际的模块文件）
+import numpy as np
 
-if __name__ == "__main__":
-    #cal.calacalue(16)
-    #cal.calacalue(-1)
-    print(tool.sum_array([1,2,3,4,5]))
+inputlist =  [1,2,3]
+
+print(np.array(inputlist,ndmin=2).T)
+
+print(type(np.array(inputlist,ndmin=1).T))
