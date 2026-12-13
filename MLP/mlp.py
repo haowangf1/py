@@ -1,6 +1,7 @@
 
 import numpy as np
 
+print('yes')
 
 class mlp:
     def __init__(self,sizeof_inputnodes,sizeof_hiddennodes,sizeof_outputnodes,lrate):
@@ -48,7 +49,8 @@ class mlp:
         - 反向传播:who.T @ output_errors
         """
         output_errors  =  targetarray -  finallyoutput #输出层误差
-        hidden_errors  =  self.weight_hidden_output.T @ output_errors
+        output_delta = output_errors * finallyoutput * (1 - finallyoutput)
+        hidden_errors = self.weight_hidden_output.T @ output_delta
 
         """
         output_errors * finallyoutput(1-finallyoutput)  @ hiddenoutput.T) 
@@ -60,7 +62,37 @@ class mlp:
 
 
 
+inputnodes = 784
+hiddennodes = 200
+outputnodes = 10
+lrate = 0.1
+m = mlp(inputnodes,hiddennodes,outputnodes,lrate)
 
 
-m = mlp(784,200,10,0.1)
-print(m.query(list(range(0,784))))
+with open("MLP/mnist_dataset/mnist_train_100.csv",'r') as f:
+    data_list = f.readlines()
+
+
+epos = 30 
+for e in range(epos):
+   for data in data_list:
+       allvalues = data.split(',')
+       inputlist = np.asarray(allvalues[1:] ,dtype=float)
+       inputlist = (inputlist /255.0 * 0.99) + 0.01
+       targetlist = np.zeros(10) +  0.01
+       targetlist[int(allvalues[0])] = 0.99
+       m.train(inputlist,targetlist)
+       
+
+with open("MLP/mnist_dataset/mnist_test_10.csv",'r') as f:
+    test_list = f.readlines()
+    
+for testdata in test_list:
+    alltestvalues = testdata.split(',')
+    test_input_list = np.asarray(alltestvalues[1:],dtype=float)
+    test_input_list = (test_input_list/255.0 * 0.99)+0.01
+    print(m.query(test_input_list))
+    print('\n')
+    
+
+
