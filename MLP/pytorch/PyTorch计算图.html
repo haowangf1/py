@@ -193,7 +193,36 @@ print(y)</pre></div></div><h3>第二步　执行前向计算</h3><table><thead><
     if (grad_mode_enabled() &amp;&amp; (a.requires_grad() || b.requires_grad()))
         result.grad_fn = make_mul_backward_node(a, b);
     return result;
-}</pre></div></div><h3>算子粒度不等于硬件计算粒度</h3><p>以两个 1000 × 1000 的二维矩阵相乘为例。在朴素算法中，数学上需要约十亿次标量乘法，但 PyTorch 可以把整个矩阵乘法作为一次算子调用，并为普通二维 Tensor 创建一个 <code>MmBackward0</code> 运算节点。实际硬件可能采用分块、向量化、并行或融合等实现方式。</p><div class="codeblock"><div class="codehead"><span>Python · 矩阵乘法与反向节点</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>import torch
+}</pre></div></div><h3>make_mul_backward_node(a, b) 究竟做了什么？</h3>
+<p>它是上面伪代码中负责<b>创建乘法反向节点</b>的概念函数。假设 <code>c = a * b</code>，其中 a = 3、b = 4，且都需要梯度。前向计算得到 c = 12；反向传播时若收到来自后续运算的梯度 g = ∂L/∂c，则链式法则给出：</p>
+<div class="card"><b>∂L/∂a = g × b，　∂L/∂b = g × a</b><p>因此节点需要保留计算梯度所需的前向数据，并知道梯度分别应传向哪些节点。</p></div>
+<div class="codeblock"><div class="codehead"><span>C++ · 乘法反向节点的概念实现（实数标量示例）</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>class MulBackward0 : public Node
+{
+public:
+    Tensor saved_a, saved_b;
+
+    // 反向传播阶段才执行
+    std::vector&lt;Tensor&gt; apply(const Tensor&amp; grad)
+    {
+        return {grad * saved_b, grad * saved_a};
+    }
+};
+
+std::shared_ptr&lt;Node&gt; make_mul_backward_node(
+    const Tensor&amp; a, const Tensor&amp; b)
+{
+    auto node = std::make_shared&lt;MulBackward0&gt;();
+    node-&gt;saved_a = a;
+    node-&gt;saved_b = b;
+    node-&gt;set_next_edges({get_gradient_edge(a),
+                          get_gradient_edge(b)});
+    return node;
+}</pre></div></div>
+<div class="svgwrap"><svg viewBox="0 0 920 248" role="img" aria-label="乘法节点创建及连接过程" xmlns="http://www.w3.org/2000/svg"><defs><marker id="mulmakearr" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9Z" fill="#70ead6"/></marker></defs>
+<g text-anchor="middle" font-size="18"><rect x="25" y="15" width="250" height="55" rx="12" fill="#162132" stroke="#32445f"/><text x="150" y="48" fill="#d8e1ee">a = 3，b = 4</text><rect x="335" y="15" width="250" height="55" rx="12" fill="#281d15" stroke="#74583a"/><text x="460" y="48" fill="#f7b267">compute_mul(a, b)</text><rect x="645" y="15" width="250" height="55" rx="12" fill="#1b1b2c" stroke="#4c4a85"/><text x="770" y="48" fill="#ff93c6">Tensor c = 12</text><rect x="300" y="112" width="320" height="65" rx="12" fill="#13221f" stroke="#2d5b52"/><text x="460" y="136" fill="#70ead6" font-weight="700">MulBackward0</text><text x="460" y="158" fill="#d8e1ee" font-size="15">保存必要输入；实现 apply()</text><rect x="100" y="205" width="280" height="35" rx="8" fill="#162132" stroke="#32445f"/><rect x="540" y="205" width="280" height="35" rx="8" fill="#162132" stroke="#32445f"/><text x="240" y="228" fill="#d8e1ee" font-size="16">a 的梯度目标节点</text><text x="680" y="228" fill="#d8e1ee" font-size="16">b 的梯度目标节点</text></g><g fill="none" stroke="#70ead6" stroke-width="2" marker-end="url(#mulmakearr)"><path d="M275 42 H335"/><path d="M585 42 H645"/><path d="M770 70 V144 H620"/><path d="M360 177 L240 205"/><path d="M560 177 L680 205"/></g><g font-size="14" fill="#70ead6"><text x="690" y="135">grad_fn</text><text x="460" y="199" text-anchor="middle">next_edges</text></g></svg><div class="caption">补充图 A：前向阶段创建 MulBackward0，并连接梯度目标。若 a、b 是叶子张量，目标通常是 AccumulateGrad；若不是，则通常是它们的 grad_fn。</div></div>
+<p>乘法的求导规则在 PyTorch 中预先定义，并非运行时对表达式做符号求导。上面的 C++ 只是示意：实际框架使用生成的反向节点、SavedVariable 等机制，只保存必要的输入，并处理广播、复数、版本检查等情况；不需要梯度的输入不必建立有效边。</p>
+<div class="note"><b>两个阶段：</b> 前向调用 make_mul_backward_node() 构建节点和边；调用 backward() 后，Autograd 引擎才按依赖调度各节点的 apply()，计算并传递梯度。</div>
+<h3>算子粒度不等于硬件计算粒度</h3><p>以两个 1000 × 1000 的二维矩阵相乘为例。在朴素算法中，数学上需要约十亿次标量乘法，但 PyTorch 可以把整个矩阵乘法作为一次算子调用，并为普通二维 Tensor 创建一个 <code>MmBackward0</code> 运算节点。实际硬件可能采用分块、向量化、并行或融合等实现方式。</p><div class="codeblock"><div class="codehead"><span>Python · 矩阵乘法与反向节点</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>import torch
 
 a = torch.randn(1000, 1000, requires_grad=True)
 b = torch.randn(1000, 1000, requires_grad=True)
@@ -236,7 +265,43 @@ print(y.grad_fn.next_functions)</pre></div>
 ((&lt;AccumulateGrad object at 0x...&gt;, 0), (None, 0))</pre></div>
 </div>
 <p>这说明：<code>y</code> 是一个通过加法生成的结果张量；而其背后的反向节点又进一步关联到了原始张量 <code>x</code> 的梯度累加节点。</p>
-<div class="caption">以下对象关系仅用于 y = x + 3 的示例。</div><div class="svgwrap"><svg aria-label="通过 y 的 grad_fn 连接到 AddBackward0，再通过 next_functions 连接到 AccumulateGrad，最终找到 x" role="img" viewBox="0 0 920 200" width="100%" xmlns="http://www.w3.org/2000/svg"><defs><marker id="objarr" markerHeight="8" markerWidth="8" orient="auto" refX="7" refY="4"><path d="M0 0 L8 4 L0 8Z" fill="#70ead6"></path></marker></defs><g fill="none" marker-end="url(#objarr)" stroke="#70ead6" stroke-width="2"><path d="M145 87 H248"></path><path d="M423 87 H540"></path><path d="M720 87 H788"></path><path d="M335 116 V158 H540"></path></g><g fill="#aeb7c4" font-size="12" text-anchor="middle"><text x="196" y="76">grad_fn</text><text x="482" y="65">next_functions</text><text x="482" y="79">[0][0]</text><text x="754" y="76">variable</text><text x="442" y="148">next_functions[1][0]</text></g><g stroke-width="1.2"><rect fill="#1b1b2c" height="58" rx="12" stroke="#4c4a85" width="130" x="15" y="58"></rect><rect fill="#13221f" height="58" rx="12" stroke="#2d5b52" width="175" x="248" y="58"></rect><rect fill="#281d15" height="58" rx="12" stroke="#74583a" width="180" x="540" y="58"></rect><rect fill="#162132" height="58" rx="12" stroke="#32445f" width="117" x="788" y="58"></rect><rect fill="#161b24" height="36" rx="9" stroke="#394352" width="180" x="540" y="140"></rect></g><g font-size="17" font-weight="600" text-anchor="middle"><text fill="#ff93c6" x="80" y="81">Tensor y</text><text fill="#70ead6" x="335" y="92">AddBackward0</text><text fill="#f7b267" x="630" y="92">AccumulateGrad</text><text fill="#f4c76b" x="846" y="81">Tensor x</text><text fill="#aeb7c4" x="630" y="163">None（常量 3）</text></g><g fill="#d8e1ee" font-size="14" text-anchor="middle"><text x="80" y="103">6.5</text><text x="846" y="103">3.5</text></g></svg><div class="caption">图 3：反向节点之间的对象引用。箭头方向与前向数据流相反；常量 3 不需要梯度。</div></div></section>
+<div class="caption">以下对象关系仅用于 y = x + 3 的示例。</div><div class="svgwrap"><svg aria-label="通过 y 的 grad_fn 连接到 AddBackward0，再通过 next_functions 连接到 AccumulateGrad，最终找到 x" role="img" viewBox="0 0 920 200" width="100%" xmlns="http://www.w3.org/2000/svg"><defs><marker id="objarr" markerHeight="8" markerWidth="8" orient="auto" refX="7" refY="4"><path d="M0 0 L8 4 L0 8Z" fill="#70ead6"></path></marker></defs><g fill="none" marker-end="url(#objarr)" stroke="#70ead6" stroke-width="2"><path d="M145 87 H248"></path><path d="M423 87 H540"></path><path d="M720 87 H788"></path><path d="M335 116 V158 H540"></path></g><g fill="#aeb7c4" font-size="12" text-anchor="middle"><text x="196" y="76">grad_fn</text><text x="482" y="65">next_functions</text><text x="482" y="79">[0][0]</text><text x="754" y="76">variable</text><text x="442" y="148">next_functions[1][0]</text></g><g stroke-width="1.2"><rect fill="#1b1b2c" height="58" rx="12" stroke="#4c4a85" width="130" x="15" y="58"></rect><rect fill="#13221f" height="58" rx="12" stroke="#2d5b52" width="175" x="248" y="58"></rect><rect fill="#281d15" height="58" rx="12" stroke="#74583a" width="180" x="540" y="58"></rect><rect fill="#162132" height="58" rx="12" stroke="#32445f" width="117" x="788" y="58"></rect><rect fill="#161b24" height="36" rx="9" stroke="#394352" width="180" x="540" y="140"></rect></g><g font-size="17" font-weight="600" text-anchor="middle"><text fill="#ff93c6" x="80" y="81">Tensor y</text><text fill="#70ead6" x="335" y="92">AddBackward0</text><text fill="#f7b267" x="630" y="92">AccumulateGrad</text><text fill="#f4c76b" x="846" y="81">Tensor x</text><text fill="#aeb7c4" x="630" y="163">None（常量 3）</text></g><g fill="#d8e1ee" font-size="14" text-anchor="middle"><text x="80" y="103">6.5</text><text x="846" y="103">3.5</text></g></svg><div class="caption">图 3：反向节点之间的对象引用。箭头方向与前向数据流相反；常量 3 不需要梯度。</div></div><h3>为什么 next_functions 可以使用 [0][0] 访问？</h3>
+<p><code>next_functions</code> 在 Python 中是一个<b>嵌套元组（tuple）</b>：外层元组包含多条边；每条边又是一个二元组 <code>(目标反向节点, 梯度输入编号)</code>。</p>
+<p>沿用上面的 <code>y = x + 3</code> 示例，其结构为：</p>
+<div class="codeblock"><div class="codehead"><span>Python · 逐层访问 next_functions</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>edges = y.grad_fn.next_functions
+# ((&lt;AccumulateGrad object at 0x...&gt;, 0), (None, 0))
+
+edge = edges[0]   # (AccumulateGrad 对象, 0)
+node = edge[0]    # AccumulateGrad 对象
+slot = edge[1]    # 0
+
+# 合并上面两次索引
+node = y.grad_fn.next_functions[0][0]
+
+print(type(edges))  # &lt;class &#x27;tuple&#x27;&gt;
+print(type(edge))   # &lt;class &#x27;tuple&#x27;&gt;</pre></div></div>
+
+<div class="svgwrap"><svg viewBox="0 0 920 280" role="img" aria-label="next_functions 嵌套元组双索引结构" xmlns="http://www.w3.org/2000/svg">
+<rect x="15" y="10" width="890" height="255" rx="15" fill="#11151d" stroke="#526078" stroke-dasharray="6 4"/><text x="460" y="39" fill="#f4c76b" font-size="21" text-anchor="middle" font-weight="700">next_functions：外层 tuple</text>
+<g font-size="18" text-anchor="middle"><rect x="35" y="60" width="410" height="185" rx="13" fill="#13221f" stroke="#2d5b52"/><rect x="475" y="60" width="410" height="185" rx="13" fill="#161b24" stroke="#394352"/><text x="240" y="88" fill="#70ead6">[0] 第一条边</text><text x="680" y="88" fill="#aeb7c4">[1] 第二条边</text><rect x="50" y="104" width="265" height="100" rx="10" fill="#19352f" stroke="#70ead6"/><rect x="325" y="104" width="105" height="100" rx="10" fill="#281d15" stroke="#74583a"/><rect x="490" y="104" width="265" height="100" rx="10" fill="#1b1b2c" stroke="#4c4a85"/><rect x="765" y="104" width="105" height="100" rx="10" fill="#281d15" stroke="#74583a"/><text x="182" y="132" fill="#70ead6">[0][0]</text><text x="182" y="167" fill="#e8edf3">AccumulateGrad</text><text x="377" y="132" fill="#f7b267">[0][1]</text><text x="377" y="167" fill="#e8edf3">0</text><text x="622" y="132" fill="#ff93c6">[1][0]</text><text x="622" y="167" fill="#e8edf3">None</text><text x="817" y="132" fill="#f7b267">[1][1]</text><text x="817" y="167" fill="#e8edf3">0</text><text x="240" y="229" fill="#aeb7c4" font-size="15">(目标节点, 输入编号)</text><text x="680" y="229" fill="#aeb7c4" font-size="15">常量 3 不需要梯度</text></g></svg><div class="caption">补充图 B：第一个下标选边，第二个下标选边中的成员。绿色框即 next_functions[0][0]。</div></div>
+<table><thead><tr><th>访问表达式</th><th>含义</th></tr></thead><tbody><tr><td><code>next_functions[0]</code></td><td>第一个二元组，也就是第一条边</td></tr><tr><td><code>next_functions[0][0]</code></td><td>第一条边指向的目标反向节点</td></tr><tr><td><code>next_functions[0][1]</code></td><td>第一条边对应的目标节点梯度输入编号（input_nr）</td></tr></tbody></table>
+<h3>为什么边上还要记录一个整数？</h3>
+<p>一个前向算子可能返回多个 Tensor。对应的反向节点就需要区分收到的是哪个前向输出的梯度。<code>input_nr</code> 表示梯度传入目标反向节点的哪个输入槽位（从 0 开始），不是当前节点的前向操作数编号。对于普通单输出的加减乘除，通常是 0。</p>
+<div class="codeblock"><div class="codehead"><span>Python · 多输出算子产生不同的 input_nr</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>import torch
+x = torch.tensor([2., 3.], requires_grad=True)
+a, b = x.unbind()
+y = a + b
+
+for node, input_nr in y.grad_fn.next_functions:
+    print(type(node).__name__, input_nr)
+
+# 典型输出：
+# UnbindBackward0 0
+# UnbindBackward0 1</pre></div></div>
+
+<p>这里两条边连接的是同一个 UnbindBackward0 反向节点，但梯度分别进入其第 0 和第 1 个输入槽位。</p>
+<div class="note">因此 <code>next_functions</code> 并不是二维数组，而是由若干二元组构成的元组。在下一节中就可以利用 <code>[0][0]</code> 找到叶子张量的 AccumulateGrad 节点。</div>
+</section>
 <section>
 <h2>05 通过计算图追踪叶子张量</h2>
 <p>可以沿着 <code>y.grad_fn.next_functions</code> 往回追踪，找到原始叶子张量对应的节点。</p>
@@ -264,27 +329,48 @@ True</pre></div>
 <p>从 C++ 数据结构的角度，计算图可以抽象为一组通过引用相互连接的节点：</p>
 <div class="codeblock">
 <div class="codehead"><span>示意性 C++ 结构</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div>
-<div class="codebody"><pre>class BackwardNode
+<div class="codebody"><pre>class Node;
+class Tensor;
+
+struct Edge
+{
+    std::shared_ptr&lt;Node&gt; function;
+    uint32_t input_nr;
+};
+
+class Node
 {
 public:
-    // 指向更早的反向节点
-    std::vector&lt;BackwardNode*&gt; next_functions;
+    std::vector&lt;Edge&gt; next_edges_;
 
-    // 当前节点如何做反向求导
-    virtual void backward() = 0;
+    // 当前节点如何做反向求导（简化）
+    virtual std::vector&lt;Tensor&gt; apply(
+        const std::vector&lt;Tensor&gt;&amp; grads) = 0;
 };
 
 class Tensor
 {
 public:
     float value;                 // 数值
-    BackwardNode* grad_fn;       // 当前张量关联的反向节点
+    std::shared_ptr&lt;Node&gt; grad_fn; // 当前张量关联的反向节点
 };</pre></div>
 </div>
 <div class="note">
         该 C++ 结构用于说明图节点之间的引用关系，并非 PyTorch 实际源码。
       </div>
 <p>从这个角度看，计算图本质上就是一张 <b>有向无环图（DAG）</b>：每个节点都知道自己由谁而来，反向传播时则沿着这些边往回走。</p>
+<h3>Python 的 next_functions 与 C++ 的 Edge 如何对应？</h3>
+<p>PyTorch 内部的边由 <code>Edge</code> 表示：<code>function</code> 引用目标 Node，<code>input_nr</code> 是目标节点的输入编号。多个 Edge 组成 <code>next_edges_</code>。Python 接口把这些边转换成嵌套元组供访问。</p>
+<div class="svgwrap"><svg viewBox="0 0 920 278" role="img" aria-label="C++ Edge 与 Python tuple 对应关系" xmlns="http://www.w3.org/2000/svg"><defs><marker id="edgemaparr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="#70ead6"/></marker></defs><g text-anchor="middle"><text x="225" y="27" fill="#f4c76b" font-size="20" font-weight="700">C++：vector&lt;Edge&gt;</text><text x="695" y="27" fill="#f4c76b" font-size="20" font-weight="700">Python：tuple</text><rect x="25" y="48" width="400" height="215" rx="14" fill="#161b24" stroke="#394352"/><rect x="495" y="48" width="400" height="215" rx="14" fill="#161b24" stroke="#394352"/><text x="225" y="78" fill="#d8e1ee" font-size="17">next_edges_[0]</text><text x="695" y="78" fill="#d8e1ee" font-size="17">next_functions[0]</text><g font-size="16"><rect x="45" y="96" width="360" height="64" rx="8" fill="#13221f" stroke="#2d5b52"/><rect x="515" y="96" width="360" height="64" rx="8" fill="#13221f" stroke="#2d5b52"/><text x="225" y="121" fill="#70ead6">.function</text><text x="225" y="143" fill="#e8edf3">目标 Node 的引用</text><text x="695" y="121" fill="#70ead6">[0]</text><text x="695" y="143" fill="#e8edf3">目标 Node 的 Python 对象</text><rect x="45" y="182" width="360" height="64" rx="8" fill="#281d15" stroke="#74583a"/><rect x="515" y="182" width="360" height="64" rx="8" fill="#281d15" stroke="#74583a"/><text x="225" y="207" fill="#f7b267">.input_nr</text><text x="225" y="229" fill="#e8edf3">uint32_t</text><text x="695" y="207" fill="#f7b267">[1]</text><text x="695" y="229" fill="#e8edf3">int</text></g></g><g stroke="#70ead6" stroke-width="2" marker-end="url(#edgemaparr)"><path d="M405 128 H515"/><path d="M405 214 H515"/></g></svg><div class="caption">补充图 C：Python 二元组的两个成员对应 C++ Edge 的两个字段；这是接口层的表示转换，不是把底层结构变成二维数组。</div></div>
+<div class="codeblock"><div class="codehead"><span>Python 与 C++ · 概念上等价的访问</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre># Python
+node = y.grad_fn.next_functions[0][0]
+slot = y.grad_fn.next_functions[0][1]
+
+// C++（概念对应，使用实际 Node 的访问接口）
+auto node = y.grad_fn()-&gt;next_edges()[0].function;
+auto slot = y.grad_fn()-&gt;next_edges()[0].input_nr;</pre></div></div>
+<p>第 07 节的 <code>for next_node, _ in node.next_functions:</code> 也是利用 Python 的元组解包：每次取出一条边，将第一个成员赋给 next_node，第二个成员用下划线接收（打印图时不需要该编号）。</p>
+<p class="caption">源码参考：<a style="color:var(--teal)" href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/autograd/edge.h">edge.h</a>、<a style="color:var(--teal)" href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/autograd/function.h">function.h</a>、<a style="color:var(--teal)" href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/autograd/python_cpp_function.cpp">python_cpp_function.cpp</a>、<a style="color:var(--teal)" href="https://github.com/pytorch/pytorch/blob/main/tools/autograd/derivatives.yaml">derivatives.yaml</a>。文中 C++ 为便于理解的示意代码，不保证可以直接编译。</p>
 </section>
 <section>
 <h2>07 计算图如何被遍历</h2>
