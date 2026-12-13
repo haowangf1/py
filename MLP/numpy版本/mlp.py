@@ -69,7 +69,7 @@ lrate = 0.1
 m = mlp(inputnodes,hiddennodes,outputnodes,lrate)
 
 
-with open("MLP/mnist_dataset/mnist_train_100.csv",'r') as f:
+with open("MLP/numpy版本/mnist_dataset/mnist_train_100.csv",'r') as f:
     data_list = f.readlines()
 
 
@@ -84,7 +84,7 @@ for e in range(epos):
        m.train(inputlist,targetlist)
        
 
-with open("MLP/mnist_dataset/mnist_test_10.csv",'r') as f:
+with open("MLP/numpy版本/mnist_dataset/mnist_test_10.csv",'r') as f:
     test_list = f.readlines()
     
 for testdata in test_list:

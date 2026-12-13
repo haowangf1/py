@@ -1,0 +1,62 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PyTorch Tensor 技术解析</title><style>
+:root{color-scheme:dark;--gold:#ffd078;--mint:#78dfc3;--blue:#91c9ff;--muted:#aab8c8;--line:#353a42}*{box-sizing:border-box}body{margin:0;background:#070809;color:#e6edf5;font:17px/1.85 'Microsoft YaHei','PingFang SC',system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:48px 36px 80px}header{border-bottom:1px solid var(--line);padding-bottom:32px}.eyebrow{color:var(--mint);font-size:13px;letter-spacing:.16em}h1{font-size:clamp(32px,5vw,48px);color:var(--gold);line-height:1.3;margin:12px 0}h2{color:var(--gold);font-size:29px;margin:0 0 24px;line-height:1.4}h2 span{margin-right:22px}h3{color:var(--mint);font-size:22px;margin:24px 0 10px}section{padding:38px 0;border-bottom:1px solid var(--line)}p{margin:12px 0 18px}strong{color:var(--gold)}code,pre{font-family:Consolas,'Courier New',monospace}p code,td code{color:var(--blue);background:#151a20;padding:2px 5px;border-radius:4px}pre{margin:0;padding:20px;overflow:auto;background:#0b0e13;color:#e5edf8;font-size:15px;line-height:1.7;tab-size:4}.codebox{border:1px solid #343b44;border-radius:12px;overflow:hidden;margin:15px 0 24px}.codehead{display:flex;justify-content:space-between;align-items:center;background:#171e27;color:#b7c9db;padding:9px 16px;font-size:14px}button{background:transparent;color:var(--gold);border:1px solid #626975;border-radius:7px;padding:5px 12px;cursor:pointer}button:hover{background:#30343a}.note{background:#14161b;border-left:4px solid var(--gold);border-radius:10px;padding:18px 22px;margin:24px 0}.note p{margin:5px 0}.panel{background:#101318;border:1px solid var(--line);border-radius:14px;padding:22px;margin:20px 0}.value{text-align:center;background:#1a202a;border-radius:9px;padding:18px;color:var(--muted)}.value b{display:block;font-size:38px;color:var(--gold)}table{width:100%;border-collapse:collapse;margin:16px 0;font-size:16px}th{text-align:left;color:var(--mint);background:#171e27}th,td{padding:11px 15px;border-bottom:1px solid var(--line)}td:last-child{color:#b9e7dd}.dimgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.dim{background:#101318;border:1px solid var(--line);border-radius:12px;padding:20px}.dim h3{margin:0 0 5px;font-size:20px}.dim svg{width:100%;height:155px;display:block;margin:12px 0}.dim code{color:var(--blue);font-size:14px;overflow-wrap:anywhere}.dim p{font-size:15px;color:var(--muted);margin:5px 0}.cell{fill:#183d40;stroke:#78dfc3;stroke-width:1.5}.num{fill:#e4fff5;font:17px Consolas,monospace;text-anchor:middle;dominant-baseline:middle}.kw{color:#f0b977}.comment{color:#8296a6}.summary{font-size:21px;color:var(--gold);font-weight:700}footer{color:var(--muted);font-size:13px;margin-top:25px}@media(max-width:650px){main{padding:24px 16px}.dimgrid{grid-template-columns:1fr}h2{font-size:24px}th,td{padding:8px;font-size:14px}}@media print{body{background:white;color:#222}h1,h2,strong,.summary{color:#805000}h3,th{color:#006b58}.panel,.dim,.note,.value{background:#f2f5f7;color:#222}td:last-child{color:#075d50}.codebox,.dim,.panel{break-inside:avoid}button{display:none}}
+</style></head><body><main><header><div class="eyebrow">PYTORCH · 基础概念 / 01</div><h1>Tensor（张量）技术解析</h1><p>Tensor 是 PyTorch 封装的通用数学计算对象。从 C++ 开发视角看，它是一个管理数值数据、数据类型、维度、计算设备和自动求导信息的类对象，而不是普通的基础数据类型。</p></header>
+<section><h2><span>01</span>Tensor 的创建与运算</h2><h3>Python 接口</h3><pre data-label="Python">import torch
+
+x = torch.tensor(3.5)
+print(x)
+
+y = x + 3
+print(y)</pre><pre data-label="输出">tensor(3.5000)
+tensor(6.5000)</pre><h3>C++ 接口对应关系</h3><pre data-label="C++ · LibTorch 接口示意">torch::Tensor x = torch::tensor(3.5);
+
+torch::Tensor y = x + 3;</pre><p>表达式 <code>x + 3</code> 可以通过 C++ 运算符重载的思维理解：对 Tensor 执行加法，返回新的 Tensor 对象，而不是直接修改 x。</p></section>
+<section><h2><span>02</span>Tensor 的内部结构</h2><p>以下简化 C++ 类展示 Tensor 所管理的信息及提供的操作。</p><pre data-label="C++ · 概念结构示意">class Tensor
+{
+private:
+    void* data;                 // 数值数据
+    std::vector&lt;int&gt; shape;      // 各维度大小
+    std::vector&lt;int&gt; strides;    // 各维度的内存步长
+
+    DataType dtype;             // float32、int64 等
+    Device device;              // CPU 或 GPU
+
+    bool requires_grad;         // 是否跟踪梯度
+
+    // 自动求导相关信息
+    Tensor* grad;
+    BackwardFunction* grad_fn;
+
+public:
+    Tensor operator+(const Tensor&amp; other);
+    Tensor operator+(float value);
+
+    void backward();
+    Tensor reshape();
+    Tensor to();
+};</pre><div class="note"><strong>结构说明</strong><p>上述代码为概念示意，并非 PyTorch 实际源码或可直接编译的完整类定义。真实实现包含底层存储管理、共享引用等机制。</p></div><div class="panel"><h3 style="margin-top:0">Tensor 对象 x</h3><div class="value">数值数据 data<b>3.5</b></div><table><thead><tr><th>属性</th><th>值</th></tr></thead><tbody><tr><td>dtype</td><td>float32</td></tr><tr><td>shape</td><td>[]</td></tr><tr><td>ndim</td><td>0</td></tr><tr><td>device</td><td>cpu</td></tr><tr><td>requires_grad</td><td>False</td></tr><tr><td>grad</td><td>None</td></tr><tr><td>grad_fn</td><td>None</td></tr></tbody></table><small>以上采用 PyTorch 默认浮点类型与默认设备设置。</small></div><h3>属性验证</h3><pre data-label="Python">print(x.dtype)
+print(x.shape)
+print(x.ndim)
+print(x.device)
+print(x.requires_grad)
+print(x.grad)
+print(x.grad_fn)</pre></section>
+<section><h2><span>03</span>张量与数据维度</h2><p>Tensor 可以统一表达标量、向量、矩阵以及更高维的数值数据。以下各类数据均由同一个 <code>torch.Tensor</code> 类表示。</p><div class="dimgrid">
+<div class="dim"><h3>零维张量 · 标量</h3><svg viewBox="0 0 260 150" role="img" aria-label="单个数值3.5"><rect class="cell" x="99" y="44" width="62" height="62" rx="5"/><text class="num" x="130" y="75">3.5</text></svg><code>torch.tensor(3.5)</code><p>shape = [] · 类似 C++ float</p></div>
+<div class="dim"><h3>一维张量 · 向量</h3><svg viewBox="0 0 260 150" role="img" aria-label="三个元素的向量"><g class="cell"><rect x="52" y="49" width="52" height="52"/><rect x="104" y="49" width="52" height="52"/><rect x="156" y="49" width="52" height="52"/></g><g class="num"><text x="78" y="75">1</text><text x="130" y="75">2</text><text x="182" y="75">3</text></g></svg><code>torch.tensor([1, 2, 3])</code><p>shape = [3] · 类似 C++ vector</p></div>
+<div class="dim"><h3>二维张量 · 矩阵</h3><svg viewBox="0 0 260 150" role="img" aria-label="两行三列矩阵"><g class="cell"><rect x="52" y="23" width="52" height="52"/><rect x="104" y="23" width="52" height="52"/><rect x="156" y="23" width="52" height="52"/><rect x="52" y="75" width="52" height="52"/><rect x="104" y="75" width="52" height="52"/><rect x="156" y="75" width="52" height="52"/></g><g class="num"><text x="78" y="49">1</text><text x="130" y="49">2</text><text x="182" y="49">3</text><text x="78" y="101">4</text><text x="130" y="101">5</text><text x="182" y="101">6</text></g></svg><code>torch.tensor([[1,2,3],[4,5,6]])</code><p>shape = [2, 3] · 类似二维数组或 Eigen 矩阵</p></div>
+<div class="dim"><h3>三维及更高维张量</h3><svg viewBox="0 0 260 150" role="img" aria-label="三层两行三列的零张量"><g transform="translate(94 10)" opacity=".6"><rect class="cell" width="126" height="84"/><path d="M42 0V84 M84 0V84 M0 42H126" stroke="#78dfc3"/></g><g transform="translate(74 30)" opacity=".85"><rect class="cell" width="126" height="84"/><path d="M42 0V84 M84 0V84 M0 42H126" stroke="#78dfc3"/></g><g transform="translate(54 50)"><rect class="cell" width="126" height="84"/><path d="M42 0V84 M84 0V84 M0 42H126" stroke="#78dfc3"/><g class="num"><text x="21" y="21">0</text><text x="63" y="21">0</text><text x="105" y="21">0</text><text x="21" y="63">0</text><text x="63" y="63">0</text><text x="105" y="63">0</text></g></g></svg><code>torch.zeros(3, 2, 3)</code><p>shape = [3, 2, 3] · 类似 C++ 多维数组</p></div></div></section>
+<section><h2><span>04</span>Tensor 与普通 C++ 数组</h2><table><thead><tr><th>功能</th><th>C++ 普通数组</th><th>PyTorch Tensor</th></tr></thead><tbody><tr><td>存储数值</td><td>支持</td><td>支持</td></tr><tr><td>多维数据</td><td>支持</td><td>支持</td></tr><tr><td>运算符重载</td><td>不支持</td><td>支持</td></tr><tr><td>矩阵运算</td><td>需要自行实现</td><td>内置</td></tr><tr><td>GPU 加速</td><td>需要自行实现</td><td>内置支持</td></tr><tr><td>自动求导</td><td>不支持</td><td>支持</td></tr><tr><td>广播运算</td><td>不支持</td><td>支持</td></tr><tr><td>动态调整形状</td><td>不支持</td><td>支持</td></tr></tbody></table><h3>逐元素加法与广播</h3><pre data-label="Python">x = torch.tensor([1.0, 2.0, 3.0])
+y = x + 3
+print(y)</pre><pre data-label="输出">tensor([4., 5., 6.])</pre><p>Tensor 自动对各元素执行加法，无需显式编写循环。</p></section>
+<section><h2><span>05</span>Tensor 与 NumPy 数组</h2><pre data-label="Python">import numpy as np
+import torch
+
+# NumPy
+x = np.array([1.0, 2.0, 3.0])
+
+# PyTorch
+x = torch.tensor([1.0, 2.0, 3.0])</pre><p>两者的基础数学计算功能相似。PyTorch Tensor 的两项重要额外能力是 GPU 计算和自动求导。</p><h3>GPU 计算</h3><pre data-label="Python">x = torch.tensor(3.5, device="cuda")</pre><p>在支持 CUDA 的环境中，张量直接创建于 GPU 设备上。</p><h3>自动求导</h3><pre data-label="Python">x = torch.tensor(3.5, requires_grad=True)
+y = x * x
+y.backward()
+print(x.grad)  # tensor(7.)</pre><p>PyTorch 记录计算关系，并在反向传播时计算 y 对 x 的导数。</p><div class="note"><div class="summary">Tensor ≈ 支持 GPU 加速和自动求导的通用多维数组类</div><p>整个 PyTorch 神经网络框架，基本围绕 Tensor 的创建、运算、求导和数据更新构建。</p></div></section><footer>PyTorch Tensor 技术解析 · C++ 开发视角 · 图示及样式内嵌，支持离线阅读</footer></main><script>document.querySelectorAll('pre[data-label]').forEach(pre=>{const box=document.createElement('div');box.className='codebox';const head=document.createElement('div');head.className='codehead';const title=document.createElement('span');title.textContent=pre.dataset.label;const button=document.createElement('button');button.textContent='复制代码';button.onclick=async()=>{try{await navigator.clipboard.writeText(pre.textContent)}catch(e){const t=document.createElement('textarea');t.value=pre.textContent;document.body.append(t);t.select();document.execCommand('copy');t.remove()}button.textContent='已复制';setTimeout(()=>button.textContent='复制代码',1400)};head.append(title,button);pre.before(box);box.append(head,pre)});</script></body></html>

@@ -1,0 +1,331 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CUDA 与 PyTorch · 从第一个核函数到编译运行</title>
+<style>
+:root{color-scheme:dark;--bg:#000000;--p:#101216;--line:#404753;--gold:#ffd37c;--mint:#80e8c4;--sky:#91ceff;--dim:#bcc6d4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#e2e6ed;font:17px/1.85 "Segoe UI","Microsoft YaHei",sans-serif}main{width:min(92%,900px);margin:auto;padding:52px 0}h1,h2,h3{line-height:1.38;text-wrap:balance}h1{font-size:clamp(32px,6vw,60px);letter-spacing:-.035em;margin:20px 0 10px}h1 span,h2,strong{color:var(--gold)}h2{font-size:28px;margin:0 0 22px}h3{font-size:21px;margin:32px 0 12px;color:var(--mint)}p{margin:12px 0}small,footer,.bar,figcaption{font-size:14px;color:var(--dim)}header small{color:var(--mint);font:bold 14px monospace;letter-spacing:2px}section,footer{border-top:1px solid var(--line);padding:36px 0}nav{display:flex;flex-wrap:wrap;gap:8px 22px;margin:25px 0;font-size:15px}a{color:var(--sky);text-underline-offset:5px}nav a{text-decoration:none}a:hover{text-decoration:underline}aside,figure,.route{background:var(--p);padding:20px 24px;margin:22px 0;border-radius:12px}aside{border-left:4px solid var(--gold)}code,pre,.lane,b,output{font-family:Consolas,"Liberation Mono",monospace}code{color:var(--sky);overflow-wrap:anywhere}.snippet{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:16px 0;background:#080a0d}.bar{display:flex;align-items:center;justify-content:space-between;background:#191e26;padding:8px 18px}button,select{border:1px solid #687484;color:var(--gold);border-radius:6px;background:#121820;padding:5px 12px;cursor:pointer}button:hover{background:#2a3442}pre{margin:0;padding:18px;overflow:auto;font-size:15px;line-height:1.68;tab-size:4}pre code{color:#e5e9f0;overflow-wrap:normal}.kt,.k,.kr,.kc,.kd,.nb{color:#ffa6a1}.nf,.mi,.mf,.m,.o{color:var(--sky)}.c1,.cm,.cp{color:#b5c2cf}.s,.se,.s2,.cpf,.nt{color:var(--mint)}
+table{border-collapse:collapse;width:100%;font-size:16px}td,th{padding:11px 9px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}td:first-child,th{color:var(--gold);width:30%}td{overflow-wrap:anywhere}svg{display:block;width:100%;max-width:760px;margin:auto}svg text{fill:#f3f6fc}svg rect{fill:#20252f;stroke:var(--gold)}svg g[stroke="#44865e"] rect,svg g[stroke="#6ca786"] rect{stroke:var(--mint);fill:#10312b}svg path{stroke:var(--mint)}marker path{fill:var(--mint)}figcaption{text-align:center;margin-top:10px}
+.route{text-align:center}.lane{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px auto}.lane div{border:1px solid;border-radius:9px;color:var(--sky);padding:14px 6px}.lane div+div{color:var(--mint)}.route b{color:var(--gold)}.cells{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.cells div{padding:10px 0;text-align:center;color:var(--mint);background:#10312b;border-radius:7px}.cells .off{background:#453325;color:#f6d8ba}.cells b{display:block;font-size:21px}output{color:var(--mint)}summary{cursor:pointer;color:var(--sky)}details{margin:20px 0}footer a{display:inline-block;margin-right:16px}
+@media(max-width:600px){main{padding-top:26px}body{font-size:16px}figure,aside,.route{padding:13px}h2{font-size:23px}pre,.cells,.lane,td{font-size:14px}figure{overflow:auto}svg{min-width:560px}.lane{gap:6px}}
+</style><main>
+<header><small>CUDA C++　/　WINDOWS × VS CODE</small>
+<h1>CUDA 与 PyTorch<br><span>从写函数到让 GPU 执行</span></h1>
+<p>用一个数组加法，跟着六个数字走完编写、编译、启动和取回结果的全过程。</p></header>
+<nav><a href="#map">CUDA 组成</a><a href="#kernel">函数与线程</a><a href="#build">编译原理</a><a href="#demo">Windows 实操</a><a href="#auto">一键构建</a><a href="#torch">PyTorch 调用链</a><a href="#operator">CUDA 算子开发</a></nav>
+<aside><strong>需要自己执行 nvcc 吗？</strong><br>第一次写独立的 <code>.cu</code> 程序，可以在终端手动执行一次 <code>nvcc</code>。以后让 VS Code 或 CMake 代你调用即可。编译成功后，双击或在终端运行生成的 <code>.exe</code> 就能再次计算。修改源码后才需要重新构建。<br><a href="#demo">直接看完整代码和两条命令 ↓</a></aside>
+<section id="map"><h2>01　CUDA 提供了哪些工具？</h2>
+<p>假设你要计算两个矩阵的乘积，可以调用 cuBLAS 已经实现的函数。如果想为每个元素写一套自己的计算规则，可以用 CUDA C++ 定义核函数（Kernel）。</p><table><thead><tr><th>名称</th><th>本质及作用</th></tr></thead><tbody><tr><td>NVIDIA Driver</td><td>显卡驱动程序</td></tr><tr><td>CUDA</td><td>GPU 通用计算平台及编程模型</td></tr><tr><td>CUDA Toolkit</td><td>GPU 程序开发工具包</td></tr><tr><td>CUDA C++</td><td>支持 GPU 编程的 C++ 语言扩展</td></tr><tr><td>CUDA Runtime</td><td>GPU 程序运行时库</td></tr><tr><td>cuBLAS</td><td>基于 CUDA 的线性代数及矩阵计算库</td></tr><tr><td>cuDNN</td><td>基于 CUDA 的深度学习计算库</td></tr><tr><td>PyTorch</td><td>上层深度学习框架</td></tr><tr><td>cuFFT / cuSPARSE / cuSOLVER</td><td>快速傅里叶变换、稀疏矩阵运算和数值求解。</td></tr><tr><td>nvcc</td><td>编译器驱动程序，协调 CPU 与 GPU 代码的编译和链接。</td></tr><tr><td>调试与分析</td><td>在支持的平台用 cuda-gdb 调试，或用 Nsight 工具观察耗时与 GPU 利用情况。</td></tr></tbody></table>
+<p>Runtime API 提供显存分配、数据拷贝等常用操作。更底层的 Driver API 可以直接管理上下文、加载模块和启动核函数。cuDNN 等组件也可以单独发布。</p></section>
+<section id="kernel"><h2>02　同一个加法，谁负责循环？</h2>
+<p>在普通 C++ 里，你用循环依次算出每个下标。在这个 GPU 版本里，你只写一个线程的工作，再指定启动多少个线程。</p><div class="snippet"><div class="bar">CPU · 循环体<button>复制代码</button></div><pre><code><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">n</span><span class="p">;</span><span class="w"> </span><span class="o">++</span><span class="n">i</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">c</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">a</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">b</span><span class="p">[</span><span class="n">i</span><span class="p">];</span>
+<span class="p">}</span>
+</code></pre></div><div class="snippet"><div class="bar">GPU · 自己定义的核函数<button>复制代码</button></div><pre><code><span class="n">__global__</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="n">add</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="kt">int</span><span class="o">*</span><span class="w"> </span><span class="n">a</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">int</span><span class="o">*</span><span class="w"> </span><span class="n">b</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="o">*</span><span class="w"> </span><span class="n">c</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">n</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">blockIdx</span><span class="p">.</span><span class="n">x</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">blockDim</span><span class="p">.</span><span class="n">x</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">threadIdx</span><span class="p">.</span><span class="n">x</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">n</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">c</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">a</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">b</span><span class="p">[</span><span class="n">i</span><span class="p">];</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<figure><svg viewBox="0 0 760 340" role="img" aria-label="CPU串行循环与GPU并行线程对比"><defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#8293a6"/></marker></defs><rect x="8" y="8" width="350" height="324" rx="12" fill="#f3f6fa"/><rect x="378" y="8" width="374" height="324" rx="12" fill="#f1f8f3"/><text x="183" y="38" font-size="18" font-weight="bold" text-anchor="middle">普通 CPU 循环</text><text x="565" y="38" font-size="18" font-weight="bold" text-anchor="middle">CUDA GPU 并行</text>
+<g fill="white" stroke="#8fa1b6"><rect x="73" y="57" width="220" height="44" rx="6"/><rect x="73" y="123" width="220" height="44" rx="6"/><rect x="73" y="189" width="220" height="44" rx="6"/><rect x="73" y="255" width="220" height="44" rx="6"/></g><g font-size="15" text-anchor="middle"><text x="183" y="84">c[0] = a[0] + b[0]</text><text x="183" y="150">c[1] = a[1] + b[1]</text><text x="183" y="216">c[2] = a[2] + b[2]</text><text x="183" y="282">c[3] = a[3] + b[3]</text></g><g stroke="#8293a6" stroke-width="1.6" marker-end="url(#a)"><path d="M183 101V120"/><path d="M183 167V186"/><path d="M183 233V252"/></g><rect x="441" y="65" width="248" height="48" rx="7" fill="#d9eedf" stroke="#44865e"/><text x="565" y="95" text-anchor="middle" font-size="16">启动 GPU Kernel</text><g stroke="#44865e" fill="none" stroke-width="1.6" marker-end="url(#a)"><path d="M565 113L429 177"/><path d="M565 113L520 177"/><path d="M565 113L610 177"/><path d="M565 113L701 177"/></g><g fill="white" stroke="#44865e"><rect x="390" y="180" width="78" height="86" rx="6"/><rect x="481" y="180" width="78" height="86" rx="6"/><rect x="571" y="180" width="78" height="86" rx="6"/><rect x="662" y="180" width="78" height="86" rx="6"/></g><g text-anchor="middle" font-size="13"><text x="429" y="205">线程 0</text><text x="429" y="229">a[0]+b[0]</text><text x="429" y="248">→ c[0]</text><text x="520" y="205">线程 1</text><text x="520" y="229">a[1]+b[1]</text><text x="520" y="248">→ c[1]</text><text x="610" y="205">线程 2</text><text x="610" y="229">a[2]+b[2]</text><text x="610" y="248">→ c[2]</text><text x="701" y="205">线程 3</text><text x="701" y="229">a[3]+b[3]</text><text x="701" y="248">→ c[3]</text></g><text x="565" y="301" text-anchor="middle" font-size="14">多个线程并行处理元素</text></svg><figcaption>四个元素的分工示意。CPU 也支持多线程与 SIMD，GPU 线程的实际执行次序由硬件调度。</figcaption></figure>
+<p><code>__global__</code> 标记一个 GPU 核函数。它返回 <code>void</code>，这里通过指针写回结果。如果要在核函数内复用一小段计算，可以再定义 <code>__device__</code> 函数。</p><div class="snippet"><div class="bar">改写练习 · 把 combine 放在 add 定义之前<button>复制代码</button></div><pre><code><span class="n">__device__</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">combine</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">x</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">y</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">y</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="c1">// 在 add 的 if (i &lt; n) 内，把原来的赋值替换为</span>
+<span class="n">c</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">combine</span><span class="p">(</span><span class="n">a</span><span class="p">[</span><span class="n">i</span><span class="p">],</span><span class="w"> </span><span class="n">b</span><span class="p">[</span><span class="n">i</span><span class="p">]);</span>
+</code></pre></div>
+<h3>动手试试线程如何找到下标</h3>
+<p><code>add&lt;&lt;&lt;2, 4&gt;&gt;&gt;(...)</code> 表示启动 2 个线程块，每块 4 个线程。以第 2 块中编号为 1 的线程为例，块编号从 0 开始，所以 <code>i = 1 × 4 + 1 = 5</code>，它计算第 6 个元素。</p>
+<figure><label>元素数量　<input type="range" min="1" max="12" value="6" id="count"> <output id="total">6</output></label>　
+<select id="formula" aria-label="计算规则"><option>a + b</option><option>2a + b</option></select>
+<div id="grid"></div><div id="summary"></div><small>按公式模拟线程分工。输入 a 从 1 开始，b 为 a 的 10 倍。棕色格表示越界线程。</small></figure>
+<p>块数按 <code>(n + threads - 1) / threads</code> 做整数除法，得到向上取整的结果。6 个元素需要 2 块，最后两个线程靠 <code>if (i &lt; n)</code> 跳过读写。这里每块只用 4 个线程是为了看清下标。</p></section>
+<section id="build"><h2>03　输入 nvcc 后，谁编译哪一段？</h2>
+<p>同一个 <code>add.cu</code> 里有两类代码。CPU 从 <code>main()</code> 开始运行，GPU 从你定义的 <code>add</code> 开始执行。Windows 上，nvcc 会协调两条编译路径。</p>
+<div class="route"><b>add.cu</b>　源文件<br>↓<br><b>nvcc</b>　识别并拆分代码
+<div class="lane"><div>CPU 路径<br>main + 启动代码<br>↓<br>MSVC · cl.exe<br>↓<br>主机目标代码</div><div>GPU 路径<br>add + 设备函数<br>↓<br>CUDA 编译工具<br>↓<br>设备代码映像</div></div>
+↘　　　↙<br>嵌入设备代码并链接运行时<br>↓<br><b>add.exe</b></div>
+<p>GPU 端可以先生成中间表示 PTX，再由汇编器生成针对特定显卡架构的机器码。具体保留哪种代码取决于编译参数。下面用 <code>-arch=native</code> 针对本机可见的受支持 GPU 生成机器码，适合在本机练习。</p>
+<p>主机端的 <code>&lt;&lt;&lt;...&gt;&gt;&gt;</code> 会被转换成提交任务的代码。运行 exe 时，CPU 执行到这一行才发起 GPU 计算。调用两次核函数，就提交两次任务，编译次数与调用次数无关。</p>
+<aside><strong>想亲眼看见 cl.exe 被调用？</strong><br>在下节编译命令的 <code>nvcc</code> 后加 <code>--dryrun</code>，即可列出计划执行的子命令。去掉这个选项再正式编译。也可以加 <code>-v</code>，边编译边打印命令。</aside></section>
+<section id="demo"><h2>04　在 Windows 上运行第一个 add.cu</h2>
+<h3>第一步　确认两个编译器都能被找到</h3>
+<p>准备一块受支持的 NVIDIA 显卡、兼容驱动、CUDA Toolkit，以及与该 Toolkit 版本兼容的 Visual Studio 或 Build Tools。安装微软工具时勾选“使用 C++ 的桌面开发”和 Windows SDK。</p>
+<p>在 Windows 开始菜单搜索并打开 <strong>x64 Native Tools Command Prompt for VS</strong>。这个终端会配置 MSVC 的环境变量。逐行运行下面的命令。</p><div class="snippet"><div class="bar">开发者命令提示符 · 检查环境<button>复制代码</button></div><pre><code>nvidia-smi
+where.exe cl
+nvcc --version</code></pre></div>
+<p>依次应看到显卡信息、<code>cl.exe</code> 的路径和 nvcc 版本。<code>nvidia-smi</code> 中的 CUDA Version 反映驱动支持能力，实际安装的编译工具版本以 <code>nvcc --version</code> 为准。</p>
+<h3>第二步　新建文件并保存代码</h3>
+<p>在 VS Code 里打开练习目录，例如 <code>D:\cuda-demo</code>。新建 <code>add.cu</code>，复制下方全部代码，以 UTF-8 保存。这里使用整数，便于逐个核对结果。</p><div class="snippet"><div class="bar">add.cu<button>复制代码</button></div><pre><code><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;cuda_runtime.h&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;cstdio&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;cstdlib&gt;</span>
+
+<span class="kt">void</span><span class="w"> </span><span class="nf">check</span><span class="p">(</span><span class="n">cudaError_t</span><span class="w"> </span><span class="n">status</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">status</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">cudaSuccess</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">std</span><span class="o">::</span><span class="n">fprintf</span><span class="p">(</span><span class="n">stderr</span><span class="p">,</span><span class="w"> </span><span class="s">"%s</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span><span class="w"> </span><span class="n">cudaGetErrorString</span><span class="p">(</span><span class="n">status</span><span class="p">));</span>
+<span class="w">        </span><span class="n">std</span><span class="o">::</span><span class="n">exit</span><span class="p">(</span><span class="n">EXIT_FAILURE</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="c1">// GPU：一个线程计算一个元素</span>
+<span class="n">__global__</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="n">add</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="kt">int</span><span class="o">*</span><span class="w"> </span><span class="n">a</span><span class="p">,</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">int</span><span class="o">*</span><span class="w"> </span><span class="n">b</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="o">*</span><span class="w"> </span><span class="n">c</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">n</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">blockIdx</span><span class="p">.</span><span class="n">x</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">blockDim</span><span class="p">.</span><span class="n">x</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">threadIdx</span><span class="p">.</span><span class="n">x</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">n</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">c</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">a</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">b</span><span class="p">[</span><span class="n">i</span><span class="p">];</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="c1">// CPU：准备数据，启动 GPU，取回结果</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">main</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">constexpr</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">6</span><span class="p">;</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">a</span><span class="p">[</span><span class="n">n</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">,</span><span class="w"> </span><span class="mi">4</span><span class="p">,</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="mi">6</span><span class="p">};</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">b</span><span class="p">[</span><span class="n">n</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="mi">10</span><span class="p">,</span><span class="w"> </span><span class="mi">20</span><span class="p">,</span><span class="w"> </span><span class="mi">30</span><span class="p">,</span><span class="w"> </span><span class="mi">40</span><span class="p">,</span><span class="w"> </span><span class="mi">50</span><span class="p">,</span><span class="w"> </span><span class="mi">60</span><span class="p">};</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">c</span><span class="p">[</span><span class="n">n</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{};</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="o">*</span><span class="n">da</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">nullptr</span><span class="p">,</span><span class="w"> </span><span class="o">*</span><span class="n">db</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">nullptr</span><span class="p">,</span><span class="w"> </span><span class="o">*</span><span class="n">dc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">nullptr</span><span class="p">;</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="k">auto</span><span class="w"> </span><span class="n">bytes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">sizeof</span><span class="p">(</span><span class="n">a</span><span class="p">);</span>
+
+<span class="w">    </span><span class="n">check</span><span class="p">(</span><span class="n">cudaMalloc</span><span class="p">(</span><span class="o">&amp;</span><span class="n">da</span><span class="p">,</span><span class="w"> </span><span class="n">bytes</span><span class="p">));</span>
+<span class="w">    </span><span class="n">check</span><span class="p">(</span><span class="n">cudaMalloc</span><span class="p">(</span><span class="o">&amp;</span><span class="n">db</span><span class="p">,</span><span class="w"> </span><span class="n">bytes</span><span class="p">));</span>
+<span class="w">    </span><span class="n">check</span><span class="p">(</span><span class="n">cudaMalloc</span><span class="p">(</span><span class="o">&amp;</span><span class="n">dc</span><span class="p">,</span><span class="w"> </span><span class="n">bytes</span><span class="p">));</span>
+<span class="w">    </span><span class="n">check</span><span class="p">(</span><span class="n">cudaMemcpy</span><span class="p">(</span><span class="n">da</span><span class="p">,</span><span class="w"> </span><span class="n">a</span><span class="p">,</span><span class="w"> </span><span class="n">bytes</span><span class="p">,</span><span class="w"> </span><span class="n">cudaMemcpyHostToDevice</span><span class="p">));</span>
+<span class="w">    </span><span class="n">check</span><span class="p">(</span><span class="n">cudaMemcpy</span><span class="p">(</span><span class="n">db</span><span class="p">,</span><span class="w"> </span><span class="n">b</span><span class="p">,</span><span class="w"> </span><span class="n">bytes</span><span class="p">,</span><span class="w"> </span><span class="n">cudaMemcpyHostToDevice</span><span class="p">));</span>
+
+<span class="w">    </span><span class="k">constexpr</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">threads</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">4</span><span class="p">;</span>
+<span class="w">    </span><span class="k">constexpr</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">blocks</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">n</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">threads</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">threads</span><span class="p">;</span>
+<span class="w">    </span><span class="n">add</span><span class="o">&lt;&lt;&lt;</span><span class="n">blocks</span><span class="p">,</span><span class="w"> </span><span class="n">threads</span><span class="o">&gt;&gt;&gt;</span><span class="p">(</span><span class="n">da</span><span class="p">,</span><span class="w"> </span><span class="n">db</span><span class="p">,</span><span class="w"> </span><span class="n">dc</span><span class="p">,</span><span class="w"> </span><span class="n">n</span><span class="p">);</span>
+<span class="w">    </span><span class="n">check</span><span class="p">(</span><span class="n">cudaGetLastError</span><span class="p">());</span>
+<span class="w">    </span><span class="n">check</span><span class="p">(</span><span class="n">cudaDeviceSynchronize</span><span class="p">());</span>
+
+<span class="w">    </span><span class="n">check</span><span class="p">(</span><span class="n">cudaMemcpy</span><span class="p">(</span><span class="n">c</span><span class="p">,</span><span class="w"> </span><span class="n">dc</span><span class="p">,</span><span class="w"> </span><span class="n">bytes</span><span class="p">,</span><span class="w"> </span><span class="n">cudaMemcpyDeviceToHost</span><span class="p">));</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">value</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="n">c</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">std</span><span class="o">::</span><span class="n">printf</span><span class="p">(</span><span class="s">"%d "</span><span class="p">,</span><span class="w"> </span><span class="n">value</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="n">std</span><span class="o">::</span><span class="n">puts</span><span class="p">(</span><span class="s">""</span><span class="p">);</span>
+<span class="w">    </span><span class="n">check</span><span class="p">(</span><span class="n">cudaFree</span><span class="p">(</span><span class="n">dc</span><span class="p">));</span>
+<span class="w">    </span><span class="n">check</span><span class="p">(</span><span class="n">cudaFree</span><span class="p">(</span><span class="n">db</span><span class="p">));</span>
+<span class="w">    </span><span class="n">check</span><span class="p">(</span><span class="n">cudaFree</span><span class="p">(</span><span class="n">da</span><span class="p">));</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+<h3>第三步　编译，再运行</h3><p>回到刚才的开发者命令提示符。把第一行路径换成你存放文件的目录。第二行生成 exe，第三行才会执行加法。</p><div class="snippet"><div class="bar">Windows · 开发者命令提示符<button>复制代码</button></div><pre><code>cd /d D:\cuda-demo
+nvcc -arch=native -std=c++17 -Xcompiler /utf-8 add.cu -o add.exe
+.\add.exe</code></pre></div>
+<aside><strong>预期输出</strong>　<output>11 22 33 44 55 66</output><br>换成第 2 节的 combine 函数，保存并重新编译后，预期变成 <output>12 24 36 48 60 72</output>。</aside>
+<h3>数据怎样往返？</h3>
+<table><tr><th>执行顺序</th><th>在代码中发生的事</th></tr>
+<tr><td>① 分配</td><td>CPU 数组 a、b、c 在主机内存中。cudaMalloc 为 da、db、dc 分别申请显存。</td></tr>
+<tr><td>② 上传</td><td>两次 cudaMemcpy 将 a 和 b 的内容复制到 da 和 db。dc 的值将由 GPU 写入。</td></tr>
+<tr><td>③ 提交</td><td>CPU 发出 add 的启动请求后可以继续执行。cudaGetLastError 检查启动错误。</td></tr>
+<tr><td>④ 等待</td><td>cudaDeviceSynchronize 等待此前的工作完成，方便把执行错误定位到这个核函数。</td></tr>
+<tr><td>⑤ 取回</td><td>把 dc 复制到 c，CPU 打印结果，最后用 cudaFree 释放显存。</td></tr></table>
+<p>六个元素只用来验证流程。对这么小的数组，分配显存、拷贝和启动的成本可能远高于加法本身。</p>
+<details><summary>遇到错误时，按提示排查</summary><p><strong>找不到 nvcc</strong>　确认已安装 CUDA Toolkit，检查其 bin 目录是否在 PATH，重新打开终端。</p><p><strong>Cannot find compiler 'cl.exe'</strong>　先在 x64 开发者命令提示符运行 where.exe cl。如果仍找不到，检查 MSVC C++ 工作负载。</p><p><strong>不支持 native 或 GPU 架构</strong>　核对 Toolkit 与显卡型号。可用 nvcc --list-gpu-code 查看编译器支持的架构，再按显卡计算能力指定参数，例如 RTX 4060 对应 -arch=sm_89。</p><p><strong>无法打开 add.cu</strong>　用 dir 确认当前目录有这个文件，并检查文件名末尾是否多了 .txt。</p></details></section>
+<section id="auto"><h2>05　让 VS Code 自动调用 nvcc</h2>
+<p>上面已经能跑通后，退出所有 VS Code 窗口，在配置好 MSVC 的开发者命令提示符里进入练习目录，执行 <code>code .</code>，让新窗口继承终端的环境。</p>
+<p>在该目录下新建 <code>.vscode/tasks.json</code>，填入下面的配置。如果已有任务，只把下面 tasks 数组中的任务对象添加到已有数组。</p><div class="snippet"><div class="bar">.vscode/tasks.json<button>复制代码</button></div><pre><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2.0.0"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"tasks"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"label"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Build active CUDA file"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"process"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"nvcc"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="s2">"-arch=native"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-std=c++17"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-Xcompiler"</span><span class="p">,</span><span class="w"> </span><span class="s2">"/utf-8"</span><span class="p">,</span>
+<span class="w">        </span><span class="s2">"${file}"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-o"</span><span class="p">,</span><span class="w"> </span><span class="s2">"${fileDirname}\\${fileBasenameNoExtension}.exe"</span>
+<span class="w">      </span><span class="p">],</span>
+<span class="w">      </span><span class="nt">"options"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"cwd"</span><span class="p">:</span><span class="w"> </span><span class="s2">"${fileDirname}"</span><span class="w"> </span><span class="p">},</span>
+<span class="w">      </span><span class="nt">"group"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"kind"</span><span class="p">:</span><span class="w"> </span><span class="s2">"build"</span><span class="p">,</span><span class="w"> </span><span class="nt">"isDefault"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w"> </span><span class="p">},</span>
+<span class="w">      </span><span class="nt">"problemMatcher"</span><span class="p">:</span><span class="w"> </span><span class="s2">"$msCompile"</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">]</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>回到 <strong>add.cu 标签页</strong>，保存文件并按 <strong>Ctrl + Shift + B</strong>。如果出现选择框，选 Build active CUDA file。任务会把当前文件编译成同目录下的同名 exe。打开该目录的终端执行 <code>.\add.exe</code> 即可。</p>
+<aside>这个任务只负责构建当前单个 .cu 文件。多文件工程可以用 CMake 声明 <code>LANGUAGES CXX CUDA</code>，再由构建系统调用编译器并链接目标文件。</aside></section>
+<section id="torch"><h2>06　写 PyTorch 时，为什么看不到 nvcc？</h2><div class="snippet"><div class="bar">Python · 需要支持 CUDA 的 PyTorch 和可用 GPU<button>复制代码</button></div><pre><code><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+
+<span class="n">a</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">ones</span><span class="p">((</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span>
+<span class="n">b</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">ones</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">matmul</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">))</span>
+</code></pre></div>
+<p>这里结果是一个 2 × 2 的矩阵，每个元素都是 3。两个输入都在 GPU 上，PyTorch 根据设备、数据类型和形状分派运算，常见路径会用到 cuBLAS。</p>
+<figure><svg viewBox="0 0 760 660" role="img" aria-label="PyTorch至CUDA至NVIDIA驱动和RTX4060的调用链"><defs><marker id="b" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#8293a6"/></marker></defs><g stroke="#8293a6" stroke-width="1.7" marker-end="url(#b)"><path d="M380 93V118"/><path d="M380 201V226"/><path d="M380 309V334"/><path d="M380 417V442"/><path d="M380 525V550"/></g><g stroke="#a7b8ca" fill="#f5f8fc"><rect x="90" y="12" width="580" height="81" rx="10"/><rect x="90" y="120" width="580" height="81" rx="10"/></g><g stroke="#6ca786" fill="#eff8f1"><rect x="90" y="228" width="580" height="81" rx="10"/><rect x="90" y="336" width="580" height="81" rx="10"/></g><g stroke="#a7b8ca" fill="#f5f8fc"><rect x="90" y="444" width="580" height="81" rx="10"/><rect x="90" y="552" width="580" height="81" rx="10" fill="#e8eef5"/></g><g text-anchor="middle" font-size="19" font-weight="bold"><text x="380" y="42">Python 代码</text><text x="380" y="150">PyTorch 底层 C++ 实现</text><text x="380" y="258">CUDA 计算库 / 自定义 CUDA Kernel</text><text x="380" y="366">CUDA Runtime / Driver API</text><text x="380" y="474">NVIDIA 显卡驱动</text><text x="380" y="582">RTX 4060 硬件</text></g><g text-anchor="middle" font-size="15" fill="#526477"><text x="380" y="70">torch.matmul(a, b)</text><text x="380" y="178">根据 Tensor 所在设备分派计算任务</text><text x="380" y="286">例如 cuBLAS 矩阵乘法库</text><text x="380" y="394">GPU 内存管理、任务提交等</text><text x="380" y="502">加载设备代码，提交计算任务</text><text x="380" y="610">实际执行 GPU 数学计算</text></g></svg><figcaption>常见的矩阵乘法调用路径，具体实现随版本和输入变化。</figcaption></figure>
+<table><tr><th>你在做什么</th><th>谁负责调用编译工具？</th></tr>
+<tr><td>调用现成算子</td><td>常用算子随发行包或依赖库提供已编译实现。普通 eager 模式下使用这些算子，通常无需本地 nvcc。</td></tr>
+<tr><td>写独立 .cu</td><td>手动运行 nvcc，或配置 VS Code、CMake 代为调用，生成自己的程序。</td></tr>
+<tr><td>给 PyTorch 写 CUDA 扩展</td><td>例如用 torch.utils.cpp_extension.load 加载 .cu，构建工具会调用本机 nvcc 和 C++ 编译器，生成可加载的扩展。需要另装适配的 Toolkit 和构建工具。</td></tr></table>
+<p>独立程序中的 main 自己准备数组并打印结果。改成 PyTorch 扩展时，通常由 Python 传入 Tensor，C++ 检查设备、类型和形状，再把数据指针交给核函数，在 PyTorch 当前 CUDA 流上提交计算并返回输出 Tensor。</p>
+</section>
+<section id="operator"><h2>07　从 CUDA 核函数到 PyTorch 自定义算子</h2>
+<p>第 4 节里，<code>main()</code> 把两个数组交给 GPU。现在把入口换到 Python，目标是写出 <code>y = torch.ops.study_cuda.poly(x)</code>，让自己写的 GPU 代码接收一个 Tensor，计算 <strong>y = 2x² + 3x + 5</strong>，再返回同形状的 Tensor。</p>
+<aside><strong>我没写 .cu，也用到了 nvcc 的编译结果吗？</strong><br>可以。以预编译版 PyTorch 的常用 CUDA 算子为例，你运行 Python 时可以直接用到发布前编译好的 GPU 代码。本机通常无需运行 nvcc。反过来，使用 <code>load_inline</code> 时，即使你把 CUDA 源码写在 Python 字符串里，构建工具也可以在本机调用 nvcc。</aside>
+<h3>一行 Python 背后有哪几层？</h3>
+<table><tr><th>概念</th><th>在这个例子里做什么</th></tr>
+<tr><td>算子 Operator</td><td><code>study_cuda::poly</code> 定义操作的名字、参数和返回值。Python 通过 <code>torch.ops.study_cuda.poly</code> 调用它。</td></tr>
+<tr><td>CUDA 后端实现</td><td><code>poly_cuda</code> 是在 CPU 上运行的 C++ 函数。它接收 Tensor，分配输出，找到显存指针并启动 GPU 计算。</td></tr>
+<tr><td>核函数 Kernel</td><td><code>poly_kernel</code> 是用 <code>__global__</code> 声明的函数。GPU 上的线程各自读入元素、计算、写出结果。</td></tr>
+<tr><td>编译工具 nvcc</td><td>负责构建 CUDA C++ 源码。生成的动态库可以容纳多个算子、多个核函数和注册代码。</td></tr></table>
+<p>以熟悉的 <code>torch.add(a, b)</code> 为例，CPU 张量和 CUDA 张量都可以调用加法算子，PyTorch 再分派到相应的实现。一个算子可以启动多个 GPU 核函数，多个算子的计算也可能被编译器融合到一个核函数中。</p>
+<div class="route"><b>构建与加载</b><br>Python 的 load() 调用 Ninja<br>↓<br>nvcc 与 MSVC 编译、链接扩展动态库<br>↓<br>加载动态库，注册 study_cuda::poly</div>
+<div class="route"><b>每次调用</b><br>torch.ops.study_cuda.poly(x)<br>↓<br>PyTorch 按设备分派<div class="lane"><div>CPU Tensor<br>本例未注册 CPU 实现<br>会提示缺少对应后端</div><div>CUDA Tensor<br>poly_cuda 启动 poly_kernel<br>返回 GPU 上的结果</div></div></div>
+<h3>把五步计算写进一个核函数</h3>
+<p>先用现成的 PyTorch 运算写出对照结果。</p><div class="snippet"><div class="bar">Python · 逐元素计算<button>复制代码</button></div><pre><code><span class="n">y</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">x</span> <span class="o">*</span> <span class="n">x</span> <span class="o">+</span> <span class="mi">3</span> <span class="o">*</span> <span class="n">x</span> <span class="o">+</span> <span class="mi">5</span>
+</code></pre></div>
+<p>普通 eager 模式会分别执行乘法和加法，可能生成中间张量。手写核函数时，一个线程先把 <code>x[i]</code> 读到局部变量 <code>v</code>，算完整个多项式，再写一次 <code>y[i]</code>。代入 <code>v = 2</code>，这一项就是 <code>8 + 6 + 5 = 19</code>。</p>
+<p>这叫<strong>算子融合</strong>。它有机会减少启动次数和显存读写。实际速度取决于输入规模、数据布局和编译优化。<code>torch.compile</code> 也能自动融合部分表达式。下面只验证计算和梯度。</p>
+<h3>第一步　准备一个独立的练习目录</h3>
+<p>沿用第 4 节的 Windows 开发者命令提示符，激活装有 CUDA 版 PyTorch 的 Python 环境，进入一个空目录，例如 <code>D:\cuda-op</code>。示例使用 PyTorch 2.4 或更高版本、兼容的本地 CUDA Toolkit、MSVC 和 Ninja。</p><div class="snippet"><div class="bar">Windows · 检查构建环境<button>复制代码</button></div><pre><code>python -c &quot;import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())&quot;
+where.exe cl
+nvcc --version
+ninja --version</code></pre></div>
+<p>第一行依次显示 PyTorch 版本、构建该版本时使用的 CUDA 版本和当前 GPU 是否可用。最后一项应为 <code>True</code>。建议本机 Toolkit 与 <code>torch.version.cuda</code> 的主次版本对齐。如果缺少 Ninja，在同一环境执行 <code>python -m pip install ninja</code>。</p>
+<h3>第二步　保存 poly.cu</h3>
+<p>把下方完整代码保存为 <code>poly.cu</code>。文件里按顺序放了 GPU 核函数、C++ 包装函数和两段注册代码。Python 将负责启动程序，所以这里省去了第 4 节的 <code>main()</code>。</p><div class="snippet"><div class="bar">poly.cu · 完整源文件<button>复制代码</button></div><pre><code><span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;ATen/ATen.h&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;c10/cuda/CUDAGuard.h&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;c10/cuda/CUDAStream.h&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;c10/cuda/CUDAException.h&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;torch/library.h&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;cuda_runtime.h&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;algorithm&gt;</span>
+<span class="cp">#include</span><span class="w"> </span><span class="cpf">&lt;cstdint&gt;</span>
+
+<span class="c1">// 1. GPU: compute one element per loop iteration.</span>
+<span class="n">__global__</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="n">poly_kernel</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="kt">float</span><span class="o">*</span><span class="w"> </span><span class="n">x</span><span class="p">,</span><span class="w"> </span><span class="kt">float</span><span class="o">*</span><span class="w"> </span><span class="n">y</span><span class="p">,</span><span class="w"> </span><span class="kt">int64_t</span><span class="w"> </span><span class="n">n</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="kt">int64_t</span><span class="w"> </span><span class="n">start</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kt">int64_t</span><span class="p">(</span><span class="n">blockIdx</span><span class="p">.</span><span class="n">x</span><span class="p">)</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">blockDim</span><span class="p">.</span><span class="n">x</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">threadIdx</span><span class="p">.</span><span class="n">x</span><span class="p">;</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="kt">int64_t</span><span class="w"> </span><span class="n">stride</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kt">int64_t</span><span class="p">(</span><span class="n">gridDim</span><span class="p">.</span><span class="n">x</span><span class="p">)</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">blockDim</span><span class="p">.</span><span class="n">x</span><span class="p">;</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int64_t</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">start</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">n</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="n">stride</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="k">const</span><span class="w"> </span><span class="kt">float</span><span class="w"> </span><span class="n">v</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">x</span><span class="p">[</span><span class="n">i</span><span class="p">];</span>
+<span class="w">        </span><span class="n">y</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">2.0f</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">v</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">v</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mf">3.0f</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">v</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mf">5.0f</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="c1">// 2. CPU: validate the tensor and launch on its current CUDA stream.</span>
+<span class="n">at</span><span class="o">::</span><span class="n">Tensor</span><span class="w"> </span><span class="n">poly_cuda</span><span class="p">(</span><span class="k">const</span><span class="w"> </span><span class="n">at</span><span class="o">::</span><span class="n">Tensor</span><span class="o">&amp;</span><span class="w"> </span><span class="n">x</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">TORCH_CHECK</span><span class="p">(</span><span class="n">x</span><span class="p">.</span><span class="n">is_cuda</span><span class="p">(),</span><span class="w"> </span><span class="s">"Expected a CUDA tensor"</span><span class="p">);</span>
+<span class="w">    </span><span class="n">TORCH_CHECK</span><span class="p">(</span><span class="n">x</span><span class="p">.</span><span class="n">scalar_type</span><span class="p">()</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">at</span><span class="o">::</span><span class="n">kFloat</span><span class="p">,</span><span class="w"> </span><span class="s">"Expected float32"</span><span class="p">);</span>
+<span class="w">    </span><span class="n">TORCH_CHECK</span><span class="p">(</span><span class="n">x</span><span class="p">.</span><span class="n">layout</span><span class="p">()</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">at</span><span class="o">::</span><span class="n">kStrided</span><span class="p">,</span><span class="w"> </span><span class="s">"Expected a strided tensor"</span><span class="p">);</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="n">c10</span><span class="o">::</span><span class="n">cuda</span><span class="o">::</span><span class="n">CUDAGuard</span><span class="w"> </span><span class="nf">guard</span><span class="p">(</span><span class="n">x</span><span class="p">.</span><span class="n">device</span><span class="p">());</span>
+<span class="w">    </span><span class="k">auto</span><span class="w"> </span><span class="n">input</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">contiguous</span><span class="p">();</span>
+<span class="w">    </span><span class="k">auto</span><span class="w"> </span><span class="n">y</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">at</span><span class="o">::</span><span class="n">empty_like</span><span class="p">(</span><span class="n">input</span><span class="p">);</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="kt">int64_t</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">input</span><span class="p">.</span><span class="n">numel</span><span class="p">();</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">n</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">y</span><span class="p">;</span>
+
+<span class="w">    </span><span class="k">constexpr</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">threads</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">256</span><span class="p">;</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">blocks</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">static_cast</span><span class="o">&lt;</span><span class="kt">int</span><span class="o">&gt;</span><span class="p">(</span>
+<span class="w">        </span><span class="n">std</span><span class="o">::</span><span class="n">min</span><span class="o">&lt;</span><span class="kt">int64_t</span><span class="o">&gt;</span><span class="p">(</span><span class="mi">1</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="p">(</span><span class="n">n</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">threads</span><span class="p">,</span><span class="w"> </span><span class="mi">4096</span><span class="p">));</span>
+<span class="w">    </span><span class="k">auto</span><span class="w"> </span><span class="n">stream</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">c10</span><span class="o">::</span><span class="n">cuda</span><span class="o">::</span><span class="n">getCurrentCUDAStream</span><span class="p">(</span><span class="n">x</span><span class="p">.</span><span class="n">get_device</span><span class="p">());</span>
+<span class="w">    </span><span class="n">poly_kernel</span><span class="o">&lt;&lt;&lt;</span><span class="n">blocks</span><span class="p">,</span><span class="w"> </span><span class="n">threads</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">stream</span><span class="p">.</span><span class="n">stream</span><span class="p">()</span><span class="o">&gt;&gt;&gt;</span><span class="p">(</span>
+<span class="w">        </span><span class="n">input</span><span class="p">.</span><span class="n">data_ptr</span><span class="o">&lt;</span><span class="kt">float</span><span class="o">&gt;</span><span class="p">(),</span><span class="w"> </span><span class="n">y</span><span class="p">.</span><span class="n">data_ptr</span><span class="o">&lt;</span><span class="kt">float</span><span class="o">&gt;</span><span class="p">(),</span><span class="w"> </span><span class="n">n</span><span class="p">);</span>
+<span class="w">    </span><span class="n">C10_CUDA_KERNEL_LAUNCH_CHECK</span><span class="p">();</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">y</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="c1">// 3. Register the schema and the CUDA implementation.</span>
+<span class="n">TORCH_LIBRARY</span><span class="p">(</span><span class="n">study_cuda</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">m</span><span class="p">.</span><span class="n">def</span><span class="p">(</span><span class="s">"poly(Tensor x) -&gt; Tensor"</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="n">TORCH_LIBRARY_IMPL</span><span class="p">(</span><span class="n">study_cuda</span><span class="p">,</span><span class="w"> </span><span class="n">CUDA</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">m</span><span class="p">.</span><span class="n">impl</span><span class="p">(</span><span class="s">"poly"</span><span class="p">,</span><span class="w"> </span><span class="n">TORCH_FN</span><span class="p">(</span><span class="n">poly_cuda</span><span class="p">));</span>
+<span class="p">}</span>
+</code></pre></div>
+<p><strong>为什么这里又有 for 循环？</strong> 第 2 节的下标公式仍然决定每个线程处理的第一个元素。这里给线程块数量设了上限，线程每次再向后跨过整个网格的线程总数。例如一共启动 8 个线程，编号 2 的线程依次处理 2、10、18……直到越界。</p>
+<p><strong>cudaMalloc 和 cudaMemcpy 去哪了？</strong> 输入已经在 GPU 上。<code>at::empty_like</code> 让 PyTorch 管理输出显存，<code>data_ptr</code> 取出地址。转置等操作可能让内存布局不连续，<code>contiguous()</code> 会在需要时复制。空张量直接返回，避免启动 0 个块。</p>
+<p><strong>为什么第 4 个启动参数要传 stream？</strong> PyTorch 可能已经在某条 CUDA 流里安排了生成 x 的运算。把核函数放在同一条流上，就能按顺序消费数据。启动检查用于发现提交错误，异步执行错误还可能在后面读取结果时出现。</p>
+<h3>第三步　把 run.py 存在同一个目录</h3>
+<p><code>load()</code> 负责构建并加载动态库。这里使用 <code>is_python_module=False</code>，让动态库通过 C++ 注册宏接入 PyTorch。Python 侧再为同名算子登记反向传播公式。</p><div class="snippet"><div class="bar">run.py · 编译、调用与校验<button>复制代码</button></div><pre><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">torch.utils.cpp_extension</span><span class="w"> </span><span class="kn">import</span> <span class="n">load</span>
+
+<span class="k">if</span> <span class="ow">not</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">is_available</span><span class="p">():</span>
+    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"当前 PyTorch 环境无法使用 CUDA"</span><span class="p">)</span>
+
+<span class="c1"># 加载动态库时，C++ 注册代码会自动执行。</span>
+<span class="n">load</span><span class="p">(</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">"study_poly_ext"</span><span class="p">,</span>
+    <span class="n">sources</span><span class="o">=</span><span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="vm">__file__</span><span class="p">)</span><span class="o">.</span><span class="n">with_name</span><span class="p">(</span><span class="s2">"poly.cu"</span><span class="p">))],</span>
+    <span class="n">is_python_module</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+    <span class="n">verbose</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">setup_context</span><span class="p">(</span><span class="n">ctx</span><span class="p">,</span> <span class="n">inputs</span><span class="p">,</span> <span class="n">output</span><span class="p">):</span>
+    <span class="p">(</span><span class="n">x</span><span class="p">,)</span> <span class="o">=</span> <span class="n">inputs</span>
+    <span class="n">ctx</span><span class="o">.</span><span class="n">save_for_backward</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">backward</span><span class="p">(</span><span class="n">ctx</span><span class="p">,</span> <span class="n">grad_output</span><span class="p">):</span>
+    <span class="p">(</span><span class="n">x</span><span class="p">,)</span> <span class="o">=</span> <span class="n">ctx</span><span class="o">.</span><span class="n">saved_tensors</span>
+    <span class="k">return</span> <span class="n">grad_output</span> <span class="o">*</span> <span class="p">(</span><span class="mi">4</span> <span class="o">*</span> <span class="n">x</span> <span class="o">+</span> <span class="mi">3</span><span class="p">)</span>
+
+<span class="n">torch</span><span class="o">.</span><span class="n">library</span><span class="o">.</span><span class="n">register_autograd</span><span class="p">(</span>
+    <span class="s2">"study_cuda::poly"</span><span class="p">,</span> <span class="n">backward</span><span class="p">,</span> <span class="n">setup_context</span><span class="o">=</span><span class="n">setup_context</span>
+<span class="p">)</span>
+
+<span class="n">poly</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">ops</span><span class="o">.</span><span class="n">study_cuda</span><span class="o">.</span><span class="n">poly</span>
+<span class="n">x</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">tensor</span><span class="p">([</span><span class="mf">1.</span><span class="p">,</span> <span class="mf">2.</span><span class="p">,</span> <span class="mf">3.</span><span class="p">],</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">,</span>
+                 <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">requires_grad</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">y</span> <span class="o">=</span> <span class="n">poly</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+<span class="n">torch</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="n">assert_close</span><span class="p">(</span><span class="n">y</span><span class="p">,</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">x</span> <span class="o">*</span> <span class="n">x</span> <span class="o">+</span> <span class="mi">3</span> <span class="o">*</span> <span class="n">x</span> <span class="o">+</span> <span class="mi">5</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"y ="</span><span class="p">,</span> <span class="n">y</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
+
+<span class="n">y</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="o">.</span><span class="n">backward</span><span class="p">()</span>
+<span class="n">torch</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="n">assert_close</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">grad</span><span class="p">,</span> <span class="mi">4</span> <span class="o">*</span> <span class="n">x</span><span class="o">.</span><span class="n">detach</span><span class="p">()</span> <span class="o">+</span> <span class="mi">3</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"grad ="</span><span class="p">,</span> <span class="n">x</span><span class="o">.</span><span class="n">grad</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
+
+<span class="c1"># 补测空张量和转置后不连续的张量。</span>
+<span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">detach</span><span class="p">()[:</span><span class="mi">0</span><span class="p">],</span> <span class="n">torch</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span>
+        <span class="mi">6</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">T</span><span class="p">):</span>
+    <span class="n">torch</span><span class="o">.</span><span class="n">testing</span><span class="o">.</span><span class="n">assert_close</span><span class="p">(</span><span class="n">poly</span><span class="p">(</span><span class="n">t</span><span class="p">),</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">t</span> <span class="o">*</span> <span class="n">t</span> <span class="o">+</span> <span class="mi">3</span> <span class="o">*</span> <span class="n">t</span> <span class="o">+</span> <span class="mi">5</span><span class="p">)</span>
+</code></pre></div>
+<h3>第四步　运行并核对结果</h3><div class="snippet"><div class="bar">开发者命令提示符 · 在两个文件所在的目录执行<button>复制代码</button></div><pre><code>python run.py</code></pre></div>
+<aside><strong>预期输出</strong>（省略构建日志）<br><output>y = [10.0, 19.0, 32.0]</output><br><output>grad = [7.0, 11.0, 15.0]</output></aside>
+<p>第一次运行时，<code>verbose=True</code> 会打印构建信息，可以在终端中寻找 nvcc 命令。后续源码、配置和缓存都没变时，通常可以复用构建产物。在同一个 Python 进程中再调用 <code>poly(x)</code>，就直接进入算子分派流程。</p>
+<p>本节用 <strong>python run.py</strong> 构建扩展。第 5 节的快捷键任务会尝试生成独立 exe，而这个文件依赖 PyTorch 的头文件、库和注册机制，所需编译参数由 <code>load()</code> 提供。</p>
+<h3>为什么梯度是 7、11、15？</h3>
+<p>每个元素的导数是 <code>4x + 3</code>。反向传播时，<code>setup_context</code> 保存前向输入，<code>backward</code> 将上游梯度乘以这个导数。因为这里把所有输出相加，每个输出收到的上游梯度都是 1。</p>
+<table><tr><th>输入 x</th><th>前向 y = 2x² + 3x + 5</th><th>梯度 4x + 3</th></tr>
+<tr><td>1</td><td>2 + 3 + 5 = 10</td><td>7</td></tr><tr><td>2</td><td>8 + 6 + 5 = 19</td><td>11</td></tr><tr><td>3</td><td>18 + 9 + 5 = 32</td><td>15</td></tr></table>
+<p>可以把 <code>y.sum()</code> 改成 <code>y.mean()</code> 试试。此时上游梯度变为 1/3，校验式也要同步换成 <code>(4 * x.detach() + 3) / 3</code>。前向核函数可以保持原样。</p>
+<p><small>示例范围为普通 eager 模式下的稠密 CUDA float32 张量。扩展到 torch.compile 时，还需要为该算子提供相应的 FakeTensor 实现。参考 <a href="https://docs.pytorch.org/tutorials/advanced/cpp_custom_ops.html">PyTorch 自定义 C++ 与 CUDA 算子教程</a> · <a href="https://docs.pytorch.org/docs/stable/cpp_extension.html">扩展构建接口</a>。</small></p></section>
+<footer>官方参考　<a href="https://docs.nvidia.com/cuda/cuda-compiler-driver-nvcc/index.html">nvcc 编译流程</a><a href="https://docs.nvidia.com/cuda/cuda-installation-guide-microsoft-windows/index.html">Windows 安装</a><a href="https://docs.nvidia.com/cuda/cuda-programming-guide/">CUDA 编程指南</a><a href="https://docs.pytorch.org/docs/stable/cpp_extension.html">PyTorch 扩展</a><a href="https://code.visualstudio.com/docs/debugtest/tasks">VS Code 任务</a></footer></main>
+<script>
+const count = document.querySelector('#count');
+const formula = document.querySelector('#formula');
+function updateGrid() {
+    const n = Number(count.value);
+    const blocks = Math.ceil(n / 4);
+    document.querySelector('#total').textContent = n;
+    const grid = document.querySelector('#grid');
+    grid.replaceChildren();
+    for (let block = 0; block < blocks; block++) {
+        grid.append('Block ' + block);
+        const row = document.createElement('div');
+        row.className = 'cells';
+        for (let t = 0; t < 4; t++) {
+            const i = block * 4 + t;
+            const cell = document.createElement('div');
+            if (i >= n) cell.className = 'off';
+            const result = (i + 1) * (11 + formula.selectedIndex);
+            cell.innerHTML = 'i = ' + i + '<b>' + (i < n ? result : '跳过') + '</b>';
+            row.append(cell);
+        }
+        grid.append(row);
+    }
+    document.querySelector('#summary').textContent = blocks + ' 块 × 4 线程，计算 ' + n + ' 次，跳过 ' + (blocks * 4 - n) + ' 次。';
+}
+count.oninput = formula.onchange = updateGrid;
+updateGrid();
+document.querySelectorAll('button').forEach(button => {
+    button.onclick = async () => {
+        const code = button.closest('.snippet').querySelector('code');
+        try {
+            await navigator.clipboard.writeText(code.textContent);
+            button.textContent = '已复制';
+        } catch {
+            window.getSelection().selectAllChildren(code);
+            button.textContent = '请按 Ctrl+C';
+        }
+        setTimeout(() => button.textContent = '复制代码', 2500);
+    };
+});
+</script></html>

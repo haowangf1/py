@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>PyTorch 计算图技术解析</title>
+<style>
+    :root{
+      --bg:#0d0f14;
+      --panel:#11151d;
+      --panel-2:#161b24;
+      --text:#e8edf3;
+      --muted:#aeb7c4;
+      --gold:#f4c76b;
+      --teal:#70ead6;
+      --line:#263042;
+      --code:#0f1722;
+      --accent:#7aa2ff;
+      --green:#88e39b;
+      --orange:#f7b267;
+      --pink:#ff93c6;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      background:var(--bg);
+      color:var(--text);
+      font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+      line-height:1.85;
+    }
+    .page{
+      max-width:1100px;
+      margin:0 auto;
+      padding:40px 24px 80px;
+    }
+    .hero{
+      background:linear-gradient(180deg,#101520,#0d0f14);
+      border:1px solid var(--line);
+      border-radius:24px;
+      padding:32px;
+      box-shadow:0 12px 40px rgba(0,0,0,.35);
+      margin-bottom:28px;
+    }
+    .eyebrow{color:var(--muted);font-size:14px;letter-spacing:.08em;text-transform:uppercase}
+    h1{margin:8px 0 10px;font-size:42px;line-height:1.2;color:white}
+    .lead{font-size:18px;color:#d7deea;max-width:880px}
+    section{margin:32px 0 0}
+    h2{
+      color:var(--gold);
+      font-size:22px;
+      margin:0 0 14px;
+      padding-top:10px;
+      border-top:1px solid var(--line);
+    }
+    h3{color:var(--teal);font-size:18px;margin:18px 0 10px}
+    p{margin:10px 0}
+    .card{
+      background:var(--panel);
+      border:1px solid var(--line);
+      border-radius:18px;
+      padding:18px 20px;
+      margin:16px 0;
+    }
+    .note{
+      background:rgba(244,199,107,.08);
+      border:1px solid rgba(244,199,107,.35);
+      border-left:4px solid var(--gold);
+      border-radius:14px;
+      padding:16px 18px;
+      margin:16px 0;
+    }
+    pre{
+      margin:0;
+      white-space:pre-wrap;
+      word-break:break-word;
+      color:#eef5ff;
+      font-family:Consolas,Monaco,"Courier New",monospace;
+      font-size:15px;
+      line-height:1.65;
+    }
+    .codeblock{margin:16px 0;border:1px solid #243146;border-radius:16px;overflow:hidden;background:var(--code)}
+    .codehead{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#152032;color:#cfd8e7;border-bottom:1px solid #243146;font-size:14px}
+    .copybtn{background:#18263c;color:#f5d389;border:1px solid #31435f;border-radius:10px;padding:6px 12px;cursor:pointer;font-size:13px}
+    .copybtn:hover{filter:brightness(1.08)}
+    .codebody{padding:16px 18px}
+    table{width:100%;border-collapse:collapse;margin:14px 0;border:1px solid var(--line);overflow:hidden;border-radius:14px;display:block}
+    tbody,thead{display:table;width:100%;table-layout:fixed}
+    th,td{border-bottom:1px solid var(--line);padding:12px 14px;text-align:left;vertical-align:top}
+    th{background:#141a25;color:#f3d07d}
+    tr:last-child td{border-bottom:none}
+    .twocol{display:grid;grid-template-columns:1.1fr .9fr;gap:20px}
+    .center{display:flex;justify-content:center;align-items:center}
+    .svgwrap{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;margin:16px 0}
+    .caption{font-size:13px;color:var(--muted);margin-top:8px}
+    .pill{display:inline-block;padding:2px 10px;border-radius:999px;background:#182232;border:1px solid #2a3750;color:#c7d8ff;font-size:13px}
+    ul{margin:8px 0 8px 18px}
+    .footer{margin-top:48px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:18px}
+    @media (max-width: 820px){
+      .twocol{grid-template-columns:1fr}
+      h1{font-size:34px}
+      .page{padding:24px 16px 60px}
+    }
+  
+.interface-table{margin:16px 0} svg{display:block;max-width:100%;height:auto} .codebody{overflow:auto} pre{white-space:pre-wrap} .hero .caption{margin-bottom:0}
+
+    td,th{overflow-wrap:anywhere} .svgwrap svg{width:100%} @media(max-width:620px){th,td{padding:8px 6px;font-size:12px}.svgwrap{padding:8px}.hero{padding:20px}}
+</style>
+</head>
+<body>
+<div class="page">
+<div class="hero">
+<div class="eyebrow">PyTorch 基础概念</div>
+<h1>PyTorch 计算图技术解析</h1>
+<div class="lead">
+        计算图（Computational Graph）是 PyTorch 自动求导机制的核心。它描述了张量之间的运算依赖关系：<b>哪些张量由哪些张量计算得到，经过了什么运算，以及反向传播时应如何沿着这些依赖关系回传梯度</b>。
+      </div>
+<p class="caption">阅读顺序：概念 → 数学表达式 → 前向依赖 → 节点结构 → 反向求导 → 动态图 → 神经网络训练。</p></div>
+<section>
+<h2>01 计算图是什么</h2>
+<p>在 PyTorch 默认的梯度跟踪模式下，如果参与可微运算的输入张量至少有一个设置了 <span class="pill">requires_grad=True</span>，Autograd 就会在前向计算的同时记录相应的反向求导节点及其依赖关系。</p>
+<p>计算图是一种有向无环图（DAG）。节点表示运算或相关数据，边表示依赖关系。在默认 eager 执行模式下，计算图随实际执行的可微运算建立。其主要作用是为链式求导和梯度传播提供依据。</p>
+
+
+<p>与普通数值计算相比，Autograd 在得到计算结果的同时，还记录求导所需的运算关系和必要的中间数据。计算图记录的是本次运算，而不是会随输入自动更新的符号公式。</p></section>
+<section><h2>02 示例：复合函数的计算图</h2><p>考虑如下三次函数，以输入张量 <code>x</code> 为自变量，输出张量 <code>y</code> 为函数值。</p><div class="card center"><div style="font-size:28px;color:#fff;">y = (x - 1)(x - 2)(x - 3)</div></div><h3>第一步　将表达式拆解成基本运算</h3><p>设 x = 3.5，使用 PyTorch 直接计算该表达式。Python 的乘法具有左结合性，且运算数按从左到右的顺序求值。因此先完成左侧两项的乘法，再计算第三项，最后相乘。</p><div class="codeblock"><div class="codehead"><span>Python · 原始表达式</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>import torch
+
+x = torch.tensor(3.5, requires_grad=True)
+y = (x - 1) * (x - 2) * (x - 3)
+print(y)</pre></div></div><p>将同一个表达式按实际求值顺序写为五条显式的 Tensor 运算语句：</p><div class="codeblock"><div class="codehead"><span>Python · 等价的顺序展开</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>import torch
+
+x = torch.tensor(3.5, requires_grad=True)
+a = x - 1    # 1
+b = x - 2    # 2
+d = a * b    # 3
+c = x - 3    # 4
+y = d * c    # 5
+print(y)</pre></div></div><h3>第二步　执行前向计算</h3><table><thead><tr><th>顺序</th><th>运算</th><th>数值结果</th><th>依赖张量</th><th>反向节点类型</th></tr></thead><tbody><tr><td>1</td><td>a = x − 1</td><td>2.5</td><td>x</td><td>SubBackward0</td></tr><tr><td>2</td><td>b = x − 2</td><td>1.5</td><td>x</td><td>SubBackward0</td></tr><tr><td>3</td><td>d = a × b</td><td>3.75</td><td>a、b</td><td>MulBackward0</td></tr><tr><td>4</td><td>c = x − 3</td><td>0.5</td><td>x</td><td>SubBackward0</td></tr><tr><td>5</td><td>y = d × c</td><td>1.875</td><td>d、c</td><td>MulBackward0</td></tr></tbody></table><h3>第三步　将运算依赖关系画成计算图</h3><p>以下蓝色箭头由输入指向输出，表示前向计算的数据依赖。节点编号对应上表的实际执行顺序；图中的空间位置只表示依赖关系，并不代表执行时间。三个减法共享同一个输入 x，两次乘法合并分支。</p><div class="svgwrap center">
+<svg viewBox="0 0 960 280" width="100%" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<marker id="arrow" markerHeight="10" markerWidth="10" orient="auto" refX="8" refY="5">
+<path d="M0 0 L10 5 L0 10 Z" fill="#7aa2ff"></path>
+</marker>
+</defs>
+<rect fill="#162132" height="70" rx="14" stroke="#32445f" width="130" x="24" y="24"></rect>
+<text fill="#f4c76b" font-size="24" font-weight="700" text-anchor="middle" x="89" y="52">x = 3.5</text>
+<text fill="#d8e1ee" font-size="16" text-anchor="middle" x="89" y="76">输入张量</text>
+<rect fill="#13221f" height="70" rx="14" stroke="#2d5b52" width="150" x="220" y="24"></rect>
+<text fill="#70ead6" font-size="23" font-weight="700" text-anchor="middle" x="295" y="50">① a = x − 1</text>
+<text fill="#d8e1ee" font-size="16" text-anchor="middle" x="295" y="75">a = 2.5</text>
+<rect fill="#13221f" height="70" rx="14" stroke="#2d5b52" width="150" x="220" y="108"></rect>
+<text fill="#70ead6" font-size="23" font-weight="700" text-anchor="middle" x="295" y="134">② b = x − 2</text>
+<text fill="#d8e1ee" font-size="16" text-anchor="middle" x="295" y="159">b = 1.5</text>
+<rect fill="#13221f" height="70" rx="14" stroke="#2d5b52" width="150" x="220" y="192"></rect>
+<text fill="#70ead6" font-size="23" font-weight="700" text-anchor="middle" x="295" y="218">④ c = x − 3</text>
+<text fill="#d8e1ee" font-size="16" text-anchor="middle" x="295" y="243">c = 0.5</text>
+<rect fill="#281d15" height="78" rx="14" stroke="#74583a" width="170" x="470" y="72"></rect>
+<text fill="#f7b267" font-size="24" font-weight="700" text-anchor="middle" x="555" y="100">③ d = a × b</text>
+<text fill="#d8e1ee" font-size="16" text-anchor="middle" x="555" y="126">d = 3.75</text>
+<rect fill="#1b1b2c" height="86" rx="16" stroke="#4c4a85" width="190" x="730" y="105"></rect>
+<text fill="#ff93c6" font-size="26" font-weight="700" text-anchor="middle" x="825" y="136">⑤ y = d × c</text>
+<text fill="#d8e1ee" font-size="16" text-anchor="middle" x="825" y="165">y = 1.875</text>
+<line marker-end="url(#arrow)" stroke="#7aa2ff" stroke-width="3" x1="154" x2="220" y1="60" y2="60"></line>
+<line marker-end="url(#arrow)" stroke="#7aa2ff" stroke-width="3" x1="154" x2="220" y1="60" y2="144"></line>
+<line marker-end="url(#arrow)" stroke="#7aa2ff" stroke-width="3" x1="154" x2="220" y1="60" y2="228"></line>
+<line marker-end="url(#arrow)" stroke="#7aa2ff" stroke-width="3" x1="370" x2="470" y1="60" y2="104"></line>
+<line marker-end="url(#arrow)" stroke="#7aa2ff" stroke-width="3" x1="370" x2="470" y1="144" y2="118"></line>
+<line marker-end="url(#arrow)" stroke="#7aa2ff" stroke-width="3" x1="640" x2="730" y1="111" y2="140"></line>
+<line marker-end="url(#arrow)" stroke="#7aa2ff" stroke-width="3" x1="370" x2="730" y1="228" y2="162"></line>
+</svg>
+</div><div class="caption">图 1：表达式 y = (x − 1)(x − 2)(x − 3) 的前向计算依赖关系。</div><h3>第四步　查看计算结果</h3><div class="codeblock">
+<div class="codehead"><span>输出结果</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div>
+<div class="codebody"><pre>tensor(1.8750, grad_fn=&lt;MulBackward0&gt;)</pre></div>
+</div><div class="note">
+<b>这里有两个关键信息：</b><br/>
+        1. <code>1.8750</code> 是数值结果。<br/>
+        2. <code>grad_fn=&lt;MulBackward0&gt;</code> 表示这个结果张量 y 不是凭空产生的，而是通过乘法运算生成的，因此它背后挂接了一个“反向求导节点”。
+      </div></section>
+<section><h2>03 计算图节点由谁决定</h2><p>前面的五次运算不是 PyTorch 先解析整个数学公式再拆分出来的。在默认即时执行（eager）模式中，Python 按语言规则求值；遇到 Tensor 的运算符时，调用 PyTorch 的对应接口。PyTorch 负责算子的实现和梯度跟踪，CPU 或 GPU 负责实际数值计算。</p><h3>一次减法运算的执行路径</h3><div class="svgwrap"><svg viewBox="0 0 900 370" width="100%" role="img" aria-label="Python 执行路径、PyTorch 算子、数值计算和 Autograd 的职责关系"><defs><marker id="layerArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="#7aa2ff"/></marker></defs>
+<g fill="none" stroke="#7aa2ff" stroke-width="2.5" marker-end="url(#layerArrow)"><path d="M450 75 V115"/><path d="M450 180 V205 H225 V238"/><path d="M450 180 V205 H675 V238"/></g>
+<rect x="235" y="10" width="430" height="65" rx="12" fill="#162132" stroke="#32445f"/><text x="450" y="36" fill="#f4c76b" text-anchor="middle" font-size="22" font-weight="700">Python：a = x − 1</text><text x="450" y="59" fill="#d8e1ee" text-anchor="middle" font-size="16">决定调用什么运算及其顺序</text>
+<rect x="235" y="115" width="430" height="65" rx="12" fill="#13221f" stroke="#2d5b52"/><text x="450" y="141" fill="#70ead6" text-anchor="middle" font-size="22" font-weight="700">PyTorch：Tensor.__sub__()</text><text x="450" y="164" fill="#d8e1ee" text-anchor="middle" font-size="16">进入减法算子与分派机制</text>
+<rect x="28" y="238" width="394" height="100" rx="13" fill="#281d15" stroke="#74583a"/><text x="225" y="269" fill="#f7b267" text-anchor="middle" font-size="22" font-weight="700">CPU / GPU 数值计算</text><text x="225" y="296" fill="#d8e1ee" text-anchor="middle" font-size="17">执行底层算子，得到 a = 2.5</text><text x="225" y="320" fill="#aeb7c4" text-anchor="middle" font-size="15">硬件指令数量不决定图节点数量</text>
+<rect x="478" y="238" width="394" height="100" rx="13" fill="#13221f" stroke="#2d5b52"/><text x="675" y="269" fill="#70ead6" text-anchor="middle" font-size="22" font-weight="700">Autograd 梯度跟踪</text><text x="675" y="296" fill="#d8e1ee" text-anchor="middle" font-size="17">关联 SubBackward0，记录依赖</text><text x="675" y="320" fill="#aeb7c4" text-anchor="middle" font-size="15">保存求导所需的信息</text></svg><div class="caption">图 2：一次 Tensor 运算的职责分解。分支表示逻辑职责，而非底层线程或严格的内部调用时间顺序。</div></div><table><thead><tr><th>层级</th><th>职责</th></tr></thead><tbody><tr><td>Python</td><td>决定实际执行的代码路径、运算调用与顺序</td></tr><tr><td>PyTorch 算子</td><td>决定运算的实现、分派到何种设备及算子粒度</td></tr><tr><td>PyTorch Autograd</td><td>根据算子求导规则、梯度模式和输入依赖建立反向节点与连接</td></tr><tr><td>CPU / GPU</td><td>执行数值运算；指令、线程或 kernel 数量不是 Autograd 节点数量</td></tr></tbody></table><h3>从 C++ 运算符重载理解节点的产生</h3><p>以下两段伪代码只描述数值计算与图构建这两项职责；实际 PyTorch 通过分派器、自动生成的求导规则等机制实现，节点并非一定由单个运算符函数直接 new 出来。</p><div class="codeblock"><div class="codehead"><span>C++ · 减法算子概念伪代码</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>Tensor operator-(const Tensor&amp; x, float value)
+{
+    Tensor result = compute_sub(x, value);
+    if (grad_mode_enabled() &amp;&amp; x.requires_grad())
+        result.grad_fn = make_sub_backward_node(x);
+    return result;
+}</pre></div></div><div class="codeblock"><div class="codehead"><span>C++ · 乘法算子概念伪代码</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>Tensor operator*(const Tensor&amp; a, const Tensor&amp; b)
+{
+    Tensor result = compute_mul(a, b);
+    if (grad_mode_enabled() &amp;&amp; (a.requires_grad() || b.requires_grad()))
+        result.grad_fn = make_mul_backward_node(a, b);
+    return result;
+}</pre></div></div><h3>算子粒度不等于硬件计算粒度</h3><p>以两个 1000 × 1000 的二维矩阵相乘为例。在朴素算法中，数学上需要约十亿次标量乘法，但 PyTorch 可以把整个矩阵乘法作为一次算子调用，并为普通二维 Tensor 创建一个 <code>MmBackward0</code> 运算节点。实际硬件可能采用分块、向量化、并行或融合等实现方式。</p><div class="codeblock"><div class="codehead"><span>Python · 矩阵乘法与反向节点</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>import torch
+
+a = torch.randn(1000, 1000, requires_grad=True)
+b = torch.randn(1000, 1000, requires_grad=True)
+c = torch.matmul(a, b)
+print(type(c.grad_fn).__name__)  # MmBackward0</pre></div></div><p>这里有一个矩阵乘法反向运算节点，另外还有 a、b 各自的梯度累加节点。并不是每个标量乘法都对应一个反向节点。</p><div class="note"><b>核心边界：</b> Python 决定实际执行的 Tensor 运算路径，PyTorch 决定算子和 Autograd 图的记录粒度，CPU/GPU 决定底层数值计算的执行方式。只有在本例的默认 eager、开启梯度跟踪条件下，五次减乘运算才各对应一个反向运算节点；不能将这一规律推广到所有算子或编译、融合场景。</div></section>
+<section>
+<h2>04 Autograd 如何记录计算图</h2>
+<div class="interface-table">
+<div>
+<table>
+<thead>
+<tr><th>属性 / 方法</th><th>在计算图中的作用</th></tr>
+</thead>
+<tbody>
+<tr><td><code>requires_grad=True</code></td><td>开启梯度跟踪，告诉 PyTorch 需要把该张量纳入计算图。</td></tr>
+<tr><td><code>grad_fn</code></td><td>记录当前张量对应的反向求导节点，例如 <code>AddBackward0</code>、<code>MulBackward0</code>。</td></tr>
+<tr><td><code>next_functions</code></td><td>指向前一个或多个反向节点，相当于把整张图串联起来。</td></tr>
+<tr><td><code>backward()</code></td><td>从当前结果节点开始，沿着图反向遍历并计算梯度。</td></tr>
+<tr><td><code>grad</code></td><td>保存叶子张量最终得到的梯度值。</td></tr>
+</tbody>
+</table>
+</div>
+
+</div>
+<div class="codeblock">
+<div class="codehead"><span>观察 grad_fn 与 next_functions</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div>
+<div class="codebody"><pre>import torch
+
+x = torch.tensor(3.5, requires_grad=True)
+y = x + 3
+
+print(y)
+print(y.grad_fn)
+print(y.grad_fn.next_functions)</pre></div>
+</div>
+<div class="codeblock">
+<div class="codehead"><span>典型输出</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div>
+<div class="codebody"><pre>tensor(6.5000, grad_fn=&lt;AddBackward0&gt;)
+&lt;AddBackward0 object at 0x...&gt;
+((&lt;AccumulateGrad object at 0x...&gt;, 0), (None, 0))</pre></div>
+</div>
+<p>这说明：<code>y</code> 是一个通过加法生成的结果张量；而其背后的反向节点又进一步关联到了原始张量 <code>x</code> 的梯度累加节点。</p>
+<div class="caption">以下对象关系仅用于 y = x + 3 的示例。</div><div class="svgwrap"><svg aria-label="通过 y 的 grad_fn 连接到 AddBackward0，再通过 next_functions 连接到 AccumulateGrad，最终找到 x" role="img" viewBox="0 0 920 200" width="100%" xmlns="http://www.w3.org/2000/svg"><defs><marker id="objarr" markerHeight="8" markerWidth="8" orient="auto" refX="7" refY="4"><path d="M0 0 L8 4 L0 8Z" fill="#70ead6"></path></marker></defs><g fill="none" marker-end="url(#objarr)" stroke="#70ead6" stroke-width="2"><path d="M145 87 H248"></path><path d="M423 87 H540"></path><path d="M720 87 H788"></path><path d="M335 116 V158 H540"></path></g><g fill="#aeb7c4" font-size="12" text-anchor="middle"><text x="196" y="76">grad_fn</text><text x="482" y="65">next_functions</text><text x="482" y="79">[0][0]</text><text x="754" y="76">variable</text><text x="442" y="148">next_functions[1][0]</text></g><g stroke-width="1.2"><rect fill="#1b1b2c" height="58" rx="12" stroke="#4c4a85" width="130" x="15" y="58"></rect><rect fill="#13221f" height="58" rx="12" stroke="#2d5b52" width="175" x="248" y="58"></rect><rect fill="#281d15" height="58" rx="12" stroke="#74583a" width="180" x="540" y="58"></rect><rect fill="#162132" height="58" rx="12" stroke="#32445f" width="117" x="788" y="58"></rect><rect fill="#161b24" height="36" rx="9" stroke="#394352" width="180" x="540" y="140"></rect></g><g font-size="17" font-weight="600" text-anchor="middle"><text fill="#ff93c6" x="80" y="81">Tensor y</text><text fill="#70ead6" x="335" y="92">AddBackward0</text><text fill="#f7b267" x="630" y="92">AccumulateGrad</text><text fill="#f4c76b" x="846" y="81">Tensor x</text><text fill="#aeb7c4" x="630" y="163">None（常量 3）</text></g><g fill="#d8e1ee" font-size="14" text-anchor="middle"><text x="80" y="103">6.5</text><text x="846" y="103">3.5</text></g></svg><div class="caption">图 3：反向节点之间的对象引用。箭头方向与前向数据流相反；常量 3 不需要梯度。</div></div></section>
+<section>
+<h2>05 通过计算图追踪叶子张量</h2>
+<p>可以沿着 <code>y.grad_fn.next_functions</code> 往回追踪，找到原始叶子张量对应的节点。</p>
+<div class="codeblock">
+<div class="codehead"><span>从 y 的计算图中找回 x</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div>
+<div class="codebody"><pre>import torch
+
+x = torch.tensor(3.5, requires_grad=True)
+y = x + 3
+
+node = y.grad_fn.next_functions[0][0]
+
+print(node.variable)
+print(node.variable is x)</pre></div>
+</div>
+<div class="codeblock">
+<div class="codehead"><span>输出结果</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div>
+<div class="codebody"><pre>tensor(3.5000, requires_grad=True)
+True</pre></div>
+</div>
+<p><code>True</code> 直接说明：通过 <code>y</code> 背后的计算图，确实能够追溯回原始的 <code>x</code>。</p>
+</section>
+<section>
+<h2>06 从 C++ 数据结构角度理解计算图</h2>
+<p>从 C++ 数据结构的角度，计算图可以抽象为一组通过引用相互连接的节点：</p>
+<div class="codeblock">
+<div class="codehead"><span>示意性 C++ 结构</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div>
+<div class="codebody"><pre>class BackwardNode
+{
+public:
+    // 指向更早的反向节点
+    std::vector&lt;BackwardNode*&gt; next_functions;
+
+    // 当前节点如何做反向求导
+    virtual void backward() = 0;
+};
+
+class Tensor
+{
+public:
+    float value;                 // 数值
+    BackwardNode* grad_fn;       // 当前张量关联的反向节点
+};</pre></div>
+</div>
+<div class="note">
+        该 C++ 结构用于说明图节点之间的引用关系，并非 PyTorch 实际源码。
+      </div>
+<p>从这个角度看，计算图本质上就是一张 <b>有向无环图（DAG）</b>：每个节点都知道自己由谁而来，反向传播时则沿着这些边往回走。</p>
+</section>
+<section>
+<h2>07 计算图如何被遍历</h2>
+<p>下面的递归函数可以把反向图的节点类型打印出来：</p>
+<div class="codeblock">
+<div class="codehead"><span>遍历计算图</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div>
+<div class="codebody"><pre>import torch
+
+x = torch.tensor(3.5, requires_grad=True)
+y = (x - 1) * (x - 2) * (x - 3)
+
+def print_graph(node, depth=0):
+    if node is None:
+        return
+
+    print("    " * depth + type(node).__name__)
+
+    for next_node, _ in node.next_functions:
+        print_graph(next_node, depth + 1)
+
+print_graph(y.grad_fn)</pre></div>
+</div>
+<div class="codeblock">
+<div class="codehead"><span>典型输出</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div>
+<div class="codebody"><pre>MulBackward0
+    MulBackward0
+        SubBackward0
+            AccumulateGrad
+        SubBackward0
+            AccumulateGrad
+    SubBackward0
+        AccumulateGrad</pre></div>
+</div>
+<div class="svgwrap center">
+<svg viewBox="0 0 940 470" width="100%" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<marker id="arr3" markerHeight="10" markerWidth="10" orient="auto" refX="8" refY="5"><path d="M0 0 L10 5 L0 10 Z" fill="#f4c76b"></path></marker>
+</defs>
+<text fill="#f4c76b" font-size="24" font-weight="700" text-anchor="middle" x="470" y="28">反向节点引用关系（6 个不同节点）</text>
+<rect fill="#1b1b2c" height="54" rx="12" stroke="#4c4a85" width="166" x="387" y="48"></rect>
+<text fill="#ff93c6" font-size="22" font-weight="700" text-anchor="middle" x="470" y="80">MulBackward0</text>
+<rect fill="#281d15" height="54" rx="12" stroke="#74583a" width="166" x="210" y="150"></rect>
+<text fill="#f7b267" font-size="22" font-weight="700" text-anchor="middle" x="293" y="182">MulBackward0</text>
+<rect fill="#13221f" height="54" rx="12" stroke="#2d5b52" width="166" x="565" y="150"></rect>
+<text fill="#70ead6" font-size="22" font-weight="700" text-anchor="middle" x="648" y="182">SubBackward0</text>
+<rect fill="#13221f" height="50" rx="12" stroke="#2d5b52" width="160" x="75" y="256"></rect>
+<text fill="#70ead6" font-size="20" font-weight="700" text-anchor="middle" x="155" y="287">SubBackward0</text>
+<rect fill="#13221f" height="50" rx="12" stroke="#2d5b52" width="160" x="285" y="256"></rect>
+<text fill="#70ead6" font-size="20" font-weight="700" text-anchor="middle" x="365" y="287">SubBackward0</text>
+<rect fill="#281d15" height="50" rx="12" stroke="#74583a" width="190" x="385" y="355"></rect>
+<text fill="#f7b267" font-size="19" font-weight="700" text-anchor="middle" x="480" y="386">AccumulateGrad</text>
+<rect fill="#13221f" height="35" rx="9" stroke="#2d5b52" width="150" x="405" y="425"></rect><text fill="#70ead6" font-size="17" text-anchor="middle" x="480" y="448">叶子张量 x</text>
+<path d="M155 306 L430 355 M365 306 L480 355 M648 204 L530 355 M480 405 V425" fill="none" marker-end="url(#arr3)" stroke="#f4c76b" stroke-width="3"></path>
+<line marker-end="url(#arr3)" stroke="#f4c76b" stroke-width="3" x1="470" x2="293" y1="102" y2="150"></line>
+<line marker-end="url(#arr3)" stroke="#f4c76b" stroke-width="3" x1="470" x2="648" y1="102" y2="150"></line>
+<line marker-end="url(#arr3)" stroke="#f4c76b" stroke-width="3" x1="293" x2="155" y1="204" y2="256"></line>
+<line marker-end="url(#arr3)" stroke="#f4c76b" stroke-width="3" x1="293" x2="365" y1="204" y2="256"></line>
+</svg>
+</div>
+<div class="caption">图 4：三个 SubBackward0 节点最终连接到同一个叶子张量的 AccumulateGrad 节点。此图展示反向依赖结构，省略常量的空边。梯度数值的具体推导见第 09 节。</div>
+<h3>五次运算，为什么完整反向图有六个节点？</h3><p>前向运算创建 3 个 <code>SubBackward0</code> 和 2 个 <code>MulBackward0</code>。同一个叶子张量 x 还关联一个 <code>AccumulateGrad</code> 梯度累加节点。上面的递归输出三次打印它，是因为三条路径都到达同一个节点，并不是创建了三个不同节点。<code>None</code> 表示没有对应的梯度边，不计为节点。</p><p>统计唯一节点时，需记录已经访问过的节点对象。以下函数使用集合去重，同时持有节点引用：</p><div class="codeblock"><div class="codehead"><span>Python · 统计唯一反向节点</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>import torch
+from collections import Counter
+
+x = torch.tensor(3.5, requires_grad=True)
+y = (x - 1) * (x - 2) * (x - 3)
+
+def count_nodes(root):
+    seen = set()
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node is None or node in seen:
+            continue
+        seen.add(node)
+        stack.extend(n for n, _ in node.next_functions)
+    return Counter(type(n).__name__ for n in seen)
+
+counts = count_nodes(y.grad_fn)
+print(counts)
+print(sum(counts.values()))  # 6</pre></div></div><div class="card"><b>5 个反向运算节点 + 1 个 AccumulateGrad = 6 个不同的反向节点。</b><br>叶子张量 x 自身不是额外的 Autograd Node；它的 <code>grad_fn</code> 为 None，梯度累加节点通过 <code>variable</code> 关联 x。</div></section><section><h2>08 同一个数学函数可以有不同的计算图</h2><p>数学等价不意味着实际执行的 Tensor 运算序列相同。例如，将三次函数展开为多项式后，数学意义保持不变，但 Python 会调用不同的算子，Autograd 也会记录不同的反向节点。</p><div class="codeblock"><div class="codehead"><span>Python · 比较两种写法</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>import torch
+
+x = torch.tensor(3.5, requires_grad=True)
+y1 = (x - 1) * (x - 2) * (x - 3)
+y2 = x**3 - 6*x**2 + 11*x - 6
+
+print(y1, y2)
+print(torch.autograd.grad(y1, x)[0])
+print(torch.autograd.grad(y2, x)[0])
+# 两个梯度均为 tensor(5.7500)</pre></div></div><table><thead><tr><th>反向节点类型</th><th>因式写法 y1</th><th>展开写法 y2</th></tr></thead><tbody><tr><td>SubBackward0</td><td>3</td><td>2</td></tr><tr><td>MulBackward0</td><td>2</td><td>2</td></tr><tr><td>PowBackward0</td><td>0</td><td>2</td></tr><tr><td>AddBackward0</td><td>0</td><td>1</td></tr><tr><td>AccumulateGrad</td><td>1</td><td>1</td></tr><tr><td><b>唯一节点合计</b></td><td><b>6</b></td><td><b>8</b></td></tr></tbody></table><div class="svgwrap"><svg viewBox="0 0 900 218" width="100%" role="img" aria-label="两种表达式的算子构成对比"><rect x="12" y="10" width="876" height="198" rx="12" fill="#11151d" stroke="#263042"/><g font-size="19" fill="#e8edf3"><text x="35" y="60">因式写法</text><text x="35" y="126">展开写法</text></g><g font-size="15" text-anchor="middle" font-weight="600"><rect x="195" y="32" width="70" height="42" rx="7" fill="#70ead6" fill-opacity=".10" stroke="#70ead6"/><text x="230" y="59" fill="#70ead6">减</text><rect x="278" y="32" width="70" height="42" rx="7" fill="#70ead6" fill-opacity=".10" stroke="#70ead6"/><text x="313" y="59" fill="#70ead6">减</text><rect x="361" y="32" width="70" height="42" rx="7" fill="#f7b267" fill-opacity=".10" stroke="#f7b267"/><text x="396" y="59" fill="#f7b267">乘</text><rect x="444" y="32" width="70" height="42" rx="7" fill="#70ead6" fill-opacity=".10" stroke="#70ead6"/><text x="479" y="59" fill="#70ead6">减</text><rect x="527" y="32" width="70" height="42" rx="7" fill="#f7b267" fill-opacity=".10" stroke="#f7b267"/><text x="562" y="59" fill="#f7b267">乘</text><rect x="610" y="32" width="70" height="42" rx="7" fill="#f4c76b" fill-opacity=".10" stroke="#f4c76b"/><text x="645" y="59" fill="#f4c76b">累加</text><rect x="195" y="98" width="70" height="42" rx="7" fill="#ff93c6" fill-opacity=".10" stroke="#ff93c6"/><text x="230" y="125" fill="#ff93c6">幂</text><rect x="278" y="98" width="70" height="42" rx="7" fill="#ff93c6" fill-opacity=".10" stroke="#ff93c6"/><text x="313" y="125" fill="#ff93c6">幂</text><rect x="361" y="98" width="70" height="42" rx="7" fill="#f7b267" fill-opacity=".10" stroke="#f7b267"/><text x="396" y="125" fill="#f7b267">乘</text><rect x="444" y="98" width="70" height="42" rx="7" fill="#70ead6" fill-opacity=".10" stroke="#70ead6"/><text x="479" y="125" fill="#70ead6">减</text><rect x="527" y="98" width="70" height="42" rx="7" fill="#f7b267" fill-opacity=".10" stroke="#f7b267"/><text x="562" y="125" fill="#f7b267">乘</text><rect x="610" y="98" width="70" height="42" rx="7" fill="#7aa2ff" fill-opacity=".10" stroke="#7aa2ff"/><text x="645" y="125" fill="#7aa2ff">加</text><rect x="693" y="98" width="70" height="42" rx="7" fill="#70ead6" fill-opacity=".10" stroke="#70ead6"/><text x="728" y="125" fill="#70ead6">减</text><rect x="776" y="98" width="70" height="42" rx="7" fill="#f4c76b" fill-opacity=".10" stroke="#f4c76b"/><text x="811" y="125" fill="#f4c76b">累加</text></g><text x="35" y="184" fill="#aeb7c4" font-size="15">色块表示不同节点的构成示意（不是依赖关系图）；累加节点不是前向算子。</text></svg><div class="caption">图 5：等价函数的不同节点构成。各反向图独立统计，均包含其所关联的一个 AccumulateGrad。</div></div><p>两种写法在数学上具有相同导数，但浮点舍入可能导致一般输入下的计算结果存在细微差异。上述节点数量针对本例普通 Tensor 的 eager 执行；编译模式、复合算子或自定义 Autograd Function 可能改变图的结构。</p></section>
+<section><h2>09 计算图如何用于反向求导</h2><p>回到第 02 节的三次函数，前向计算已经得到 y = 1.875。执行 <code>y.backward()</code> 时，Autograd 从标量输出的梯度 1 开始，沿反向图传播梯度。</p><div class="codeblock"><div class="codehead"><span>完整示例</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>import torch
+
+x = torch.tensor(3.5, requires_grad=True)
+y = (x - 1) * (x - 2) * (x - 3)
+
+print(x.grad)  # None
+y.backward()
+print(x.grad)  # tensor(5.7500)</pre></div></div><h3>链式法则：计算每条路径的贡献</h3><p>记 g(v) = ∂y/∂v。由于 y = d × c，所以 g(d) = c = 0.5，g(c) = d = 3.75。继续经过 d = a × b，得到 g(a) = 0.5 × 1.5 = 0.75，g(b) = 0.5 × 2.5 = 1.25。三个减法对 x 的局部导数均为 1。</p><div class="svgwrap"><svg aria-label="三个分支的梯度贡献相加得到 5.75" role="img" viewBox="0 0 900 350" width="100%" xmlns="http://www.w3.org/2000/svg"><defs><marker id="garr" markerHeight="8" markerWidth="8" orient="auto" refX="7" refY="4"><path d="M0 0 L8 4 L0 8Z" fill="#f4c76b"></path></marker></defs><g fill="none" marker-end="url(#garr)" stroke="#f4c76b" stroke-width="2"><path d="M450 58 L300 103"></path><path d="M450 58 L700 190"></path><path d="M300 147 L150 190"></path><path d="M300 147 L450 190"></path><path d="M150 234 L450 285"></path><path d="M450 234 V285"></path><path d="M700 234 L450 285"></path></g><g fill="#e8edf3" font-size="17" text-anchor="middle"><rect fill="#1b1b2c" height="44" rx="10" stroke="#4c4a85" width="170" x="365" y="14"></rect><text x="450" y="41">g(y) = 1</text><rect fill="#281d15" height="44" rx="10" stroke="#74583a" width="170" x="215" y="103"></rect><text x="300" y="130">g(d) = 0.5</text><rect fill="#13221f" height="44" rx="10" stroke="#2d5b52" width="170" x="65" y="190"></rect><text x="150" y="217">g(a) = 0.75</text><rect fill="#13221f" height="44" rx="10" stroke="#2d5b52" width="170" x="365" y="190"></rect><text x="450" y="217">g(b) = 1.25</text><rect fill="#13221f" height="44" rx="10" stroke="#2d5b52" width="170" x="615" y="190"></rect><text x="700" y="217">g(c) = 3.75</text><rect fill="#162132" height="52" rx="10" stroke="#32445f" width="410" x="245" y="285"></rect><text fill="#70ead6" font-size="20" x="450" y="317">x.grad = 0.75 + 1.25 + 3.75 = 5.75</text></g></svg><div class="caption">图 6：沿计算图反向传播梯度，所有指向同一叶子张量的贡献相加。</div></div><p>手工验证：展开原式得到 y = x³ − 6x² + 11x − 6，因此 dy/dx = 3x² − 12x + 11。在 x = 3.5 时，导数为 5.75，与 Autograd 的结果一致。PyTorch 并不需要先展开或推导整个符号公式。</p><p>梯度默认累加到叶子张量的 <code>.grad</code> 中；在重复训练时通常先清空旧梯度，并重新执行前向计算。</p></section>
+<section>
+<h2>10 为什么叫“动态计算图”</h2>
+<p>在 PyTorch 的默认 eager 执行模式下，Autograd 计算图随 Python 代码的实际执行动态建立。这意味着：<b>程序执行了哪条分支，就构建哪一段图</b>。</p>
+<div class="codeblock">
+<div class="codehead"><span>动态分支示例</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div>
+<div class="codebody"><pre>import torch
+
+x = torch.tensor(3.5, requires_grad=True)
+
+if x.item() &gt; 3:
+    y = x * x
+else:
+    y = x + 2</pre></div>
+</div>
+<div class="twocol">
+<div class="card">
+<h3>当 x &gt; 3 时</h3>
+<pre>x ──&gt; 乘法 ──&gt; y = x * x
+                 grad_fn: MulBackward0</pre>
+</div>
+<div class="card">
+<h3>当 x ≤ 3 时</h3>
+<pre>x ──&gt; 加法 ──&gt; y = x + 2
+                 grad_fn: AddBackward0</pre>
+</div>
+</div>
+<p>这种机制允许计算图随 Python 控制流变化。<code>x.item()</code> 返回普通 Python 数值，分支条件本身不参与梯度计算；只有实际执行分支中的可微 Tensor 运算被记录。每次重新执行前向计算时，Autograd 都可以构建新的图。</p>
+</section>
+<section>
+<h2>11 计算图在神经网络训练中的作用</h2>
+<div class="svgwrap center">
+<svg viewBox="0 0 940 210" width="100%" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="arr4" markerHeight="10" markerWidth="10" orient="auto" refX="8" refY="5"><path d="M0 0 L10 5 L0 10 Z" fill="#7aa2ff"></path></marker></defs>
+<rect fill="#162132" height="72" rx="16" stroke="#32445f" width="160" x="20" y="70"></rect>
+<text fill="#f4c76b" font-size="22" font-weight="700" text-anchor="middle" x="100" y="100">前向传播</text>
+<text fill="#d8e1ee" font-size="14" text-anchor="middle" x="100" y="123">计算数值并构建图</text>
+<rect fill="#13221f" height="72" rx="16" stroke="#2d5b52" width="170" x="230" y="70"></rect>
+<text fill="#70ead6" font-size="22" font-weight="700" text-anchor="middle" x="315" y="100">Loss 就绪</text>
+<text fill="#d8e1ee" font-size="14" text-anchor="middle" x="315" y="123">计算图已在前向建立</text>
+<rect fill="#281d15" height="72" rx="16" stroke="#74583a" width="170" x="450" y="70"></rect>
+<text fill="#f7b267" font-size="22" font-weight="700" text-anchor="middle" x="535" y="100">loss.backward()</text>
+<text fill="#d8e1ee" font-size="14" text-anchor="middle" x="535" y="123">反向遍历计算图</text>
+<rect fill="#1b1b2c" height="72" rx="16" stroke="#4c4a85" width="250" x="670" y="70"></rect>
+<text fill="#ff93c6" font-size="22" font-weight="700" text-anchor="middle" x="795" y="98">optimizer.step()</text>
+<text fill="#d8e1ee" font-size="14" text-anchor="middle" x="795" y="123">根据各参数梯度更新权重</text>
+<line marker-end="url(#arr4)" stroke="#7aa2ff" stroke-width="3" x1="180" x2="230" y1="106" y2="106"></line>
+<line marker-end="url(#arr4)" stroke="#7aa2ff" stroke-width="3" x1="400" x2="450" y1="106" y2="106"></line>
+<line marker-end="url(#arr4)" stroke="#7aa2ff" stroke-width="3" x1="620" x2="670" y1="106" y2="106"></line>
+</svg>
+</div>
+<p>对于神经网络而言，计算图解决的核心问题是：<b>如何自动计算复杂复合函数对每个参数的梯度</b>。</p>
+<p>这也是为什么在 NumPy 手写神经网络时，需要人工推导每一层的反向传播；而在 PyTorch 中，只要前向运算是由支持 Autograd 的 Tensor 运算构成，就可以让框架自动完成这一过程。</p>
+<p>一次训练迭代通常先清空梯度，再执行前向计算并生成计算图，随后进行反向传播和参数更新。</p><div class="codeblock"><div class="codehead"><span>典型训练流程</span><button class="copybtn" onclick="copyCode(this)">复制代码</button></div><div class="codebody"><pre>optimizer.zero_grad()
+output = model(inputs)
+loss = loss_function(output, targets)
+loss.backward()
+optimizer.step()</pre></div></div></section>
+<section>
+<h2>12 一句话总结</h2>
+<div class="card" style="font-size:18px">
+<b>PyTorch 计算图</b> = 在前向计算时动态构建的一张依赖关系图。<br/>
+        它记录了张量之间的实际运算依赖，并在 <code>backward()</code> 时沿图传播梯度。<br>Python 决定执行路径，PyTorch 决定算子及反向图的粒度，CPU/GPU 执行数值计算；图节点不等于硬件指令。
+      </div>
+</section>
+<div class="footer">
+      说明：本文以普通 Tensor 的默认 eager 执行及梯度跟踪模式为范围；C++ 类结构、节点关系图和流程图用于解释原理，不是 PyTorch 内部源码的逐字映射；<code>grad_fn</code> 输出中的对象地址也会因运行环境不同而变化。
+    </div>
+</div>
+<script>async function copyCode(btn){const value=btn.closest('.codeblock').querySelector('pre').innerText; try{if(navigator.clipboard && window.isSecureContext){await navigator.clipboard.writeText(value)}else{const t=document.createElement('textarea');t.value=value;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();const ok=document.execCommand('copy');t.remove();if(!ok)throw Error('copy failed')}const old=btn.textContent;btn.textContent='已复制';setTimeout(()=>btn.textContent=old,1200)}catch(e){btn.textContent='请手动复制'}}</script>
+</body>
+</html>
