@@ -1,0 +1,1301 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CAD 中的 Transformer 与 B-Rep 加工特征识别</title><style>
+*{box-sizing:border-box}body{margin:0;background:#101419;color:#ccd4df;font:17px/1.88 system-ui,"Microsoft YaHei",sans-serif}main{max-width:930px;padding:52px 32px 84px;margin:auto}header,section{border-bottom:1px solid #343d47;padding:36px 0}header{padding-top:0}h1,h2,h3,strong,th{color:#f6f8fc}h1{font-size:clamp(31px,5vw,54px);line-height:1.23;letter-spacing:-.035em;margin:22px 0 10px}h2{font-size:26px;line-height:1.42;margin:0 0 18px}h3{font-size:19px;margin:25px 0 5px}p{margin:12px 0}small,b,.tag{color:#6edbc1;font:600 14px/1.6 monospace;letter-spacing:.07em}b{margin-right:14px}a{color:#93c9ff;text-underline-offset:5px}nav{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:24px;font-size:15px}nav a{text-decoration:none}a:hover{text-decoration:underline}.sub{color:#afc0d4;font-size:20px;margin:0 0 24px}aside,figure{margin:22px 0 0;background:#18232a;padding:18px 22px;border-left:3px solid #64d4b7}table{width:100%;border-collapse:collapse;font-size:16px}th,td{text-align:left;vertical-align:top;padding:12px;border-bottom:1px solid #303b45}th{background:#1b242e}td:first-child{color:#e5ebf4;width:21%}article{border-left:1px solid #405663;padding-left:24px;position:relative}article:before{content:'';width:9px;height:9px;border-radius:50%;background:#70d8bf;position:absolute;top:14px;left:-5px}article p{margin:4px 0}figure{border:1px solid #303b45;background:#0a0e13;border-radius:9px;padding:0;overflow:hidden}figcaption{border-bottom:1px solid #303b45;padding:10px 18px;font:14px/1.6 monospace;color:#89d9c4}pre{padding:0 18px;overflow:auto;font:15px/1.7 Consolas,monospace;color:#d2def1}code{color:#98e3cd}i{font-style:normal;color:#98a9bb}footer{font-size:15px;margin-top:28px} @media(max-width:600px){main{padding:28px 17px}body{font-size:16px}th,td{padding:8px 5px;font-size:14px;overflow-wrap:anywhere}h2{font-size:22px}aside{padding:13px}pre{font-size:13px}}@media print{body,main,figure,aside,th{background:white}*{color:#111!important}main{padding:0}nav{display:none}figure,article,tr{break-inside:avoid}pre{white-space:pre-wrap}h2,h3{break-after:avoid}}
+
+h1{font-size:26px;line-height:1.5;padding-top:33px;border-top:1px solid #343d47;letter-spacing:0;margin:42px 0 20px}h1 b{font-size:22px;margin-right:5px}h2{font-size:21px;margin:30px 0 14px}pre{background:#0a0e13;padding:17px 21px;border:1px solid #303b45;border-radius:9px}pre code{color:#bcdfed}td:first-child{width:auto}td,th{overflow-wrap:anywhere}li::marker{color:#6edbc1}hr{border:none;border-top:1px solid #343d47;margin:28px 0}blockquote{margin:15px 0;padding:4px 16px;border-left:3px solid #64d4b7;background:#18232a}figure{text-align:center;padding:20px 10px;margin:20px auto;color:#d5e4f3}.box{display:inline-block;padding:5px 14px;min-width:170px;border-radius:6px;background:#1d2936;border:1px solid #374960;color:white}.blue{background:#245aa5}.green{background:#205b45}.red{background:#923737}.row,.lr,.branch{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}.row .box,.lr .box{min-width:0}.branch{gap:40px}.branch>div:first-child{height:184px;background:linear-gradient(#77adab,#77adab) center/1px 90% no-repeat;display:flex;align-items:end;line-height:1;color:#6edbc1}.arrow,.edge,.into{color:#6edbc1;line-height:1.6}.into{padding-right:18%}math[display=block]{display:block;padding:16px 4px;background:#18232a;color:#e0f9f4;overflow-x:auto;font-size:1.13em}table{margin:18px 0}a{overflow-wrap:anywhere} @media(max-width:740px){.lr{flex-direction:column}.lr>span:not(.box){transform:rotate(90deg)}figure{font-size:14px}.row .box{padding:5px}.row{gap:5px}h1{font-size:22px}h2{font-size:19px}pre{font-size:13px;padding:12px}math[display=block]{font-size:1em}}
+</style></head><body><main><p>这个方向确实已经有研究了，而且<strong>和我之前给你举的例子非常接近，甚至已经有专门针对 B-Rep 设计的 Transformer 网络，叫作 BRepFormer。</strong></p>
+<p>我查了相关论文，目前这个方向主要涉及以下几个研究领域：</p>
+<ul>
+<li><strong>B-Rep Learning</strong>：边界表示模型的深度学习。</li>
+<li><strong>Machining Feature Recognition（MFR）</strong>：机械加工特征识别。</li>
+<li><strong>CAD Model Understanding</strong>：CAD 模型语义理解。</li>
+<li><strong>Graph Transformer</strong>：图 Transformer。</li>
+<li><strong>B-Rep Semantic Segmentation</strong>：B-Rep 语义分割。</li>
+</ul>
+<p>结合你目前从事的 Parasolid、STEP 数据转换工作，我认为这个方向非常值得深入研究。因为它同时需要几何内核、拓扑结构、CAD 数据格式以及深度学习方面的知识。</p>
+<h1 id="一首先理解这个技术到底解决什么问题"><b>一、</b>首先理解这个技术到底解决什么问题</h1>
+<p>假设现在有一个机械零件，包含：</p>
+<ul>
+<li>一个长方体基座。</li>
+<li>两个通孔。</li>
+<li>一个盲孔。</li>
+<li>一个沉孔。</li>
+<li>一个矩形槽。</li>
+<li>四个圆角。</li>
+<li>两个倒角。</li>
+</ul>
+<p>在 NX 里面通过参数化建模创建的时候，NX 是知道这些特征的。</p>
+<p>例如模型特征树中可能包含：</p>
+<table>
+<thead>
+<tr class="header">
+<th>特征</th>
+<th>参数</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Block</td>
+<td>100 × 80 × 30</td>
+</tr>
+<tr class="even">
+<td>Hole 1</td>
+<td>直径10，通孔</td>
+</tr>
+<tr class="odd">
+<td>Hole 2</td>
+<td>直径10，通孔</td>
+</tr>
+<tr class="even">
+<td>Hole 3</td>
+<td>直径15，深度20</td>
+</tr>
+<tr class="odd">
+<td>Counterbore</td>
+<td>大径20，小径10</td>
+</tr>
+<tr class="even">
+<td>Pocket</td>
+<td>20 × 30 × 10</td>
+</tr>
+<tr class="odd">
+<td>Edge Blend</td>
+<td>R5</td>
+</tr>
+<tr class="even">
+<td>Chamfer</td>
+<td>2 × 45°</td>
+</tr>
+</tbody>
+</table>
+<p>但是当它导出为常见的 STEP B-Rep 文件，再通过你开发的转换器导入 Parasolid 时，原有的建模历史通常已经丢失。</p>
+<p>你拿到的主要是：</p>
+<pre class="cpp"><code>PK_BODY_t
+PK_FACE_t
+PK_LOOP_t
+PK_EDGE_t
+PK_VERTEX_t
+PK_SURF_t
+PK_CURVE_t</code></pre>
+<p>以及各种几何信息。</p>
+<pre class="cpp"><code>Plane
+Cylinder
+Cone
+Sphere
+Torus
+BSurface</code></pre>
+<p>这时几何内核知道某个面是圆柱面，却未必知道这个圆柱面在工程上代表什么。</p>
+<table>
+<thead>
+<tr class="header">
+<th>几何内核已知的信息</th>
+<th>希望进一步识别的信息</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>这是一个圆柱面</td>
+<td>这是一个通孔</td>
+</tr>
+<tr class="even">
+<td>这是一个平面</td>
+<td>这是一个盲孔的底面</td>
+</tr>
+<tr class="odd">
+<td>这是一个圆锥面</td>
+<td>这是一个沉头孔的锥面</td>
+</tr>
+<tr class="even">
+<td>这是一个圆环面</td>
+<td>这是一个圆角的一部分</td>
+</tr>
+<tr class="odd">
+<td>这是一个平面</td>
+<td>这是一个矩形槽的侧面</td>
+</tr>
+<tr class="even">
+<td>两个面共享一条边</td>
+<td>两个面属于同一个加工特征</td>
+</tr>
+</tbody>
+</table>
+<p><strong>从底层几何拓扑信息中恢复具有工程意义的特征，就是这个方向要解决的核心问题。</strong></p>
+<figure><div class="seq"><span class="box ">NX 参数化建模</span><div class="arrow">↓</div><span class="box ">STEP 文件</span><div class="arrow">↓</div><span class="box ">STEP Reader</span><div class="arrow">↓</div><span class="box ">Parasolid B-Rep</span><div class="arrow">↓</div><span class="box ">提取几何与拓扑信息</span><div class="arrow">↓</div><span class="box blue">Graph Transformer</span></div><div class="arrow">↙　↓　↓　↘</div><div class="row"><span class="box green">通孔与盲孔</span><span class="box green">圆角与倒角</span><span class="box green">槽与型腔</span><span class="box green">特征关联关系</span></div></figure>
+<p>你现在的工作主要覆盖这个流程的前半部分，而 AI 可以进一步延伸到后半部分。</p>
+<h1 id="二传统几何算法不能解决这个问题吗"><b>二、</b>传统几何算法不能解决这个问题吗？</h1>
+<p>当然可以。</p>
+<p>实际上，CAD 行业的自动特征识别（Automatic Feature Recognition，AFR）已经研究了几十年。</p>
+<p>例如，传统方法识别一个简单的通孔，可能会检查：</p>
+<ul>
+<li>是否为圆柱面。</li>
+<li>圆柱面的朝向。</li>
+<li>是否存在两个端部边界。</li>
+<li>两个端部是否分别连接实体外部。</li>
+<li>相邻面的几何性质。</li>
+<li>边的凹凸性质。</li>
+</ul>
+<p>用简化的 C++ 伪代码表达：</p>
+<pre class="cpp"><code>bool IsThroughHole(Face* face)
+{
+    if (!face-&gt;IsCylinder())
+        return false;
+
+    if (!face-&gt;IsInternalSurface())
+        return false;
+
+    if (!HasTwoOpenEnds(face))
+        return false;
+
+    if (!CheckAdjacentFaces(face))
+        return false;
+
+    return true;
+}</code></pre>
+<p>对于规则、简单的零件，这种方法非常有效。</p>
+<p>但是随着模型复杂度增加，问题会迅速变得困难。</p>
+<table>
+<thead>
+<tr class="header">
+<th>场景</th>
+<th>传统规则面临的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>普通通孔</td>
+<td>相对容易</td>
+</tr>
+<tr class="even">
+<td>带倒角的通孔</td>
+<td>需要增加倒角判断</td>
+</tr>
+<tr class="odd">
+<td>带圆角的盲孔</td>
+<td>底部邻接关系发生变化</td>
+</tr>
+<tr class="even">
+<td>两个孔相交</td>
+<td>圆柱面边界被破坏</td>
+</tr>
+<tr class="odd">
+<td>孔与槽相交</td>
+<td>原有拓扑规则失效</td>
+</tr>
+<tr class="even">
+<td>一个圆柱面被拆成多个面</td>
+<td>需要合并识别</td>
+</tr>
+<tr class="odd">
+<td>圆柱面被转换成 NURBS</td>
+<td>无法直接根据曲面类型判断</td>
+</tr>
+<tr class="even">
+<td>多个复杂特征相互作用</td>
+<td>规则组合越来越多</td>
+</tr>
+</tbody>
+</table>
+<p>传统算法需要工程师不断补充规则。</p>
+<p>深度学习提供了另一条技术路线：通过大量已经标注的 CAD 模型，让神经网络学习哪些几何与拓扑组合通常对应哪些工程特征。</p>
+<h1 id="三为什么想到使用-transformer"><b>三、</b>为什么想到使用 Transformer？</h1>
+<p>因为 B-Rep 本身就是一种具有复杂关联关系的数据结构。</p>
+<p>语言模型中的信息单元是 Token，而 CAD 模型中的信息单元可以是 Face。</p>
+<table>
+<thead>
+<tr class="header">
+<th>GPT 语言模型</th>
+<th>CAD Transformer</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>一句话</td>
+<td>一个零件</td>
+</tr>
+<tr class="even">
+<td>Token</td>
+<td>Face</td>
+</tr>
+<tr class="odd">
+<td>Token Embedding</td>
+<td>Face Embedding</td>
+</tr>
+<tr class="even">
+<td>词的位置</td>
+<td>面的空间位置、拓扑位置</td>
+</tr>
+<tr class="odd">
+<td>词之间的语义联系</td>
+<td>面之间的几何、拓扑联系</td>
+</tr>
+<tr class="even">
+<td>Attention</td>
+<td>Face-to-Face Attention</td>
+</tr>
+<tr class="odd">
+<td>预测下一个词</td>
+<td>预测面的特征类别</td>
+</tr>
+<tr class="even">
+<td>文本训练数据</td>
+<td>标注过的 B-Rep 模型</td>
+</tr>
+</tbody>
+</table>
+<p>这里最重要的思想是：</p>
+<p><strong>一个 Face 的工程含义，往往取决于它周围以及整个模型中的其他 Face。</strong></p>
+<h2 id="举例同样一个圆柱面">举例：同样一个圆柱面</h2>
+<p>假设有三个几何参数几乎相同的圆柱面。</p>
+<table>
+<thead>
+<tr class="header">
+<th>属性</th>
+<th style="text-align: right;">圆柱面A</th>
+<th style="text-align: right;">圆柱面B</th>
+<th style="text-align: right;">圆柱面C</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>曲面类型</td>
+<td style="text-align: right;">Cylinder</td>
+<td style="text-align: right;">Cylinder</td>
+<td style="text-align: right;">Cylinder</td>
+</tr>
+<tr class="even">
+<td>半径</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">5</td>
+</tr>
+<tr class="odd">
+<td>长度</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">10</td>
+</tr>
+<tr class="even">
+<td>轴向</td>
+<td style="text-align: right;">Z</td>
+<td style="text-align: right;">Z</td>
+<td style="text-align: right;">Z</td>
+</tr>
+<tr class="odd">
+<td>工程含义</td>
+<td style="text-align: right;">通孔</td>
+<td style="text-align: right;">盲孔</td>
+<td style="text-align: right;">圆柱凸台</td>
+</tr>
+</tbody>
+</table>
+<p>仅依靠圆柱面的半径、长度和轴向，很难将三者区分开。</p>
+<p>但是当加入周围的面时：</p>
+<table>
+<thead>
+<tr class="header">
+<th>上下文信息</th>
+<th>通孔</th>
+<th>盲孔</th>
+<th>圆柱凸台</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>圆柱面朝向</td>
+<td>内侧</td>
+<td>内侧</td>
+<td>外侧</td>
+</tr>
+<tr class="even">
+<td>底部封闭面</td>
+<td>无</td>
+<td>有</td>
+<td>取决于结构</td>
+</tr>
+<tr class="odd">
+<td>顶部封闭面</td>
+<td>无</td>
+<td>无</td>
+<td>有</td>
+</tr>
+<tr class="even">
+<td>相邻面的组织关系</td>
+<td>贯穿实体</td>
+<td>终止于内部</td>
+<td>突出实体</td>
+</tr>
+</tbody>
+</table>
+<p>就容易判断了。</p>
+<p>这里的<strong>上下文（Context）</strong>，在 CAD 中同样成立。</p>
+<p>文字需要上下文才能理解，几何面也经常需要上下文才能理解。</p>
+<p>这就是我最初想到使用 Transformer 的原因。</p>
+<h1 id="四具体如何把-parasolid-模型输入-transformer"><b>四、</b>具体如何把 Parasolid 模型输入 Transformer？</h1>
+<p>这是整个方案最重要的工程部分。</p>
+<p>假设现在有一个 STEP 文件。</p>
+<pre class="cpp"><code>PK_BODY_t body;</code></pre>
+<p>通过 STEP Reader 已经转换成了 Parasolid Body。</p>
+<h2 id="第一步遍历所有-face">第一步：遍历所有 Face</h2>
+<p>例如：</p>
+<pre class="cpp"><code>int n_faces = 0;
+PK_FACE_t* faces = nullptr;
+
+PK_BODY_ask_faces(
+    body,
+    &amp;n_faces,
+    &amp;faces
+);</code></pre>
+<p>假设得到100个 Face。</p>
+<p>那么我们先将这100个 Face 分别看作100个 Token。</p>
+<h2 id="第二步提取每个面的几何属性">第二步：提取每个面的几何属性</h2>
+<p>之前举例的9维向量只是最简单的演示，实际工程中需要更丰富的信息。</p>
+<p>可以设计类似下面的数据结构。</p>
+<pre class="cpp"><code>struct FaceFeature
+{
+    int surface_type;
+
+    double area;
+    double perimeter;
+
+    double center[3];
+
+    double axis[3];
+
+    double radius;
+
+    double min_curvature;
+    double max_curvature;
+
+    int loop_count;
+    int edge_count;
+
+    int adjacent_face_count;
+
+    bool is_reversed;
+    bool is_periodic_u;
+    bool is_periodic_v;
+};</code></pre>
+<p>进一步还可以增加：</p>
+<table>
+<thead>
+<tr class="header">
+<th>属性</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Surface Type</td>
+<td>曲面类型</td>
+</tr>
+<tr class="even">
+<td>Area</td>
+<td>面积</td>
+</tr>
+<tr class="odd">
+<td>Perimeter</td>
+<td>周长</td>
+</tr>
+<tr class="even">
+<td>Bounding Box</td>
+<td>包围盒</td>
+</tr>
+<tr class="odd">
+<td>Centroid</td>
+<td>面积质心</td>
+</tr>
+<tr class="even">
+<td>Curvature</td>
+<td>曲率</td>
+</tr>
+<tr class="odd">
+<td>Loop Count</td>
+<td>环数量</td>
+</tr>
+<tr class="even">
+<td>Edge Count</td>
+<td>边数量</td>
+</tr>
+<tr class="odd">
+<td>Orientation</td>
+<td>拓扑面朝向</td>
+</tr>
+<tr class="even">
+<td>UV Grid</td>
+<td>曲面采样信息</td>
+</tr>
+<tr class="odd">
+<td>Trimming Mask</td>
+<td>裁剪区域</td>
+</tr>
+<tr class="even">
+<td>Normal Distribution</td>
+<td>法向量分布</td>
+</tr>
+</tbody>
+</table>
+<p>曲面类型这样的离散变量可以使用 One-Hot 或 Embedding 编码，连续几何量则需要进行适当的归一化。</p>
+<p>假设最后每个面得到64维特征。</p>
+<pre class="python"><code>faces.shape
+
+# [100, 64]</code></pre>
+<p>然后使用一个全连接层：</p>
+<pre class="python"><code>embedding = nn.Linear(64, 256)
+
+X = embedding(faces)
+
+print(X.shape)
+
+# [100, 256]</code></pre>
+<p>现在，100个 Face 就变成了100个256维的 Token。</p>
+<h2 id="第三步进一步编码曲面本身">第三步：进一步编码曲面本身</h2>
+<p>单纯使用面积、半径等属性有一个很大的问题。</p>
+<p>对于复杂的 B-Spline Surface，很难通过几个标量描述它的形状。</p>
+<p>因此，一些相关论文采用了 <strong>UV Grid Sampling（UV 参数域网格采样）</strong>。</p>
+<p>你应该非常熟悉曲面的参数方程：</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mrow><mo stretchy="true" form="prefix">(</mo><mi>u</mi><mo>,</mo><mi>v</mi><mo stretchy="true" form="postfix">)</mo></mrow><mo>=</mo><mrow><mo stretchy="true" form="prefix">(</mo><mi>x</mi><mo>,</mo><mi>y</mi><mo>,</mo><mi>z</mi><mo stretchy="true" form="postfix">)</mo></mrow></mrow><annotation encoding="application/x-tex">S(u,v)=(x,y,z)</annotation></semantics></math></p>
+<p>假设在曲面的 UV 参数域上进行10×10采样。</p>
+<p>每一个采样点记录：</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mi>x</mi><mo>,</mo><mi>y</mi><mo>,</mo><mi>z</mi><mo>,</mo><msub><mi>n</mi><mi>x</mi></msub><mo>,</mo><msub><mi>n</mi><mi>y</mi></msub><mo>,</mo><msub><mi>n</mi><mi>z</mi></msub><mo>,</mo><mi>m</mi><mi>a</mi><mi>s</mi><mi>k</mi><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">P_{ij}=[x,y,z,n_x,n_y,n_z,mask]</annotation></semantics></math></p>
+<p>其中：</p>
+<ul>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>,</mo><mi>y</mi><mo>,</mo><mi>z</mi></mrow><annotation encoding="application/x-tex">x,y,z</annotation></semantics></math> 为曲面上的空间坐标。</li>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>n</mi><mi>x</mi></msub><mo>,</mo><msub><mi>n</mi><mi>y</mi></msub><mo>,</mo><msub><mi>n</mi><mi>z</mi></msub></mrow><annotation encoding="application/x-tex">n_x,n_y,n_z</annotation></semantics></math> 为单位法向量。</li>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>a</mi><mi>s</mi><mi>k</mi></mrow><annotation encoding="application/x-tex">mask</annotation></semantics></math> 表示采样点是否位于有效裁剪区域内。</li>
+</ul>
+<p>于是一个 Face 就可以表示为：</p>
+<pre class="python"><code>face.shape
+
+# [7, 10, 10]</code></pre>
+<p>100个 Face：</p>
+<pre class="python"><code>faces.shape
+
+# [100, 7, 10, 10]</code></pre>
+<p>你有没有发现，这个数据结构已经非常像图片了？</p>
+<table>
+<thead>
+<tr class="header">
+<th>数据</th>
+<th>Tensor 维度</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>RGB 图片</td>
+<td>[3, H, W]</td>
+</tr>
+<tr class="even">
+<td>CAD 曲面</td>
+<td>[7, U, V]</td>
+</tr>
+</tbody>
+</table>
+<p>这时候就可以使用 CNN 提取曲面特征。</p>
+<pre class="python"><code>encoder = nn.Sequential(
+    nn.Conv2d(7, 32, 3, padding=1),
+    nn.ReLU(),
+
+    nn.Conv2d(32, 64, 3, padding=1),
+    nn.ReLU(),
+
+    nn.Conv2d(64, 128, 3, padding=1),
+    nn.ReLU(),
+
+    nn.AdaptiveAvgPool2d(1),
+    nn.Flatten()
+)
+
+X = encoder(faces)
+
+# [100, 128]</code></pre>
+<p><strong>这也正好回答了你之前问的，Transformer 出现后 CNN 还有什么用途。</strong></p>
+<p>在这个 CAD 模型中：</p>
+<ul>
+<li>CNN 负责理解一个曲面的局部几何形状。</li>
+<li>Transformer 负责理解多个曲面之间的关系。</li>
+</ul>
+<p>BRepFormer 论文确实采用了类似设计，使用二维 CNN 编码面，使用一维 CNN 编码边，并将几何信息映射到特征向量中。<a href="https://arxiv.org/abs/2504.07378">〔BRepFormer〕</a></p>
+<h1 id="五最关键的一步如何让模型理解拓扑关系"><b>五、</b>最关键的一步：如何让模型理解拓扑关系？</h1>
+<p>这里就涉及你相比普通 AI 程序员更有优势的地方了。</p>
+<p>CAD 的 B-Rep 数据天然带有精确的拓扑结构。</p>
+<p>假设一个模型包含以下五个面：</p>
+<table>
+<thead>
+<tr class="header">
+<th>编号</th>
+<th>几何含义</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>F1</td>
+<td>零件上表面</td>
+</tr>
+<tr class="even">
+<td>F2</td>
+<td>沉孔的大圆柱面</td>
+</tr>
+<tr class="odd">
+<td>F3</td>
+<td>沉孔的环形台阶面</td>
+</tr>
+<tr class="even">
+<td>F4</td>
+<td>小圆柱面</td>
+</tr>
+<tr class="odd">
+<td>F5</td>
+<td>零件下表面</td>
+</tr>
+</tbody>
+</table>
+<p>它们的局部邻接关系为：</p>
+<figure><span class="box ">F1 上表面</span><div class="edge">│　圆形边 E1　│</div><span class="box blue">F2 大圆柱面</span><div class="edge">│　圆形边 E2　│</div><span class="box green">F3 环形台阶面</span><div class="edge">│　圆形边 E3　│</div><span class="box blue">F4 小圆柱面</span><div class="edge">│　圆形边 E4　│</div><span class="box ">F5 下表面</span></figure>
+<p>我们可以从 Parasolid 中提取这种拓扑关系。</p>
+<p>构造一个面邻接矩阵。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mi>d</mi><mi>j</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">Adj=\begin{bmatrix}
+0&amp;1&amp;0&amp;0&amp;0\\
+1&amp;0&amp;1&amp;0&amp;0\\
+0&amp;1&amp;0&amp;1&amp;0\\
+0&amp;0&amp;1&amp;0&amp;1\\
+0&amp;0&amp;0&amp;1&amp;0
+\end{bmatrix}</annotation></semantics></math></p>
+<p>其中：</p>
+<ul>
+<li>1 表示两个面共享边。</li>
+<li>0 表示两个面没有直接共享边。</li>
+</ul>
+<p>进一步还可以提取两个面之间的边属性。</p>
+<pre class="cpp"><code>struct EdgeFeature
+{
+    int curve_type;
+
+    double length;
+
+    double dihedral_angle;
+
+    bool is_convex;
+    bool is_concave;
+    bool is_smooth;
+};</code></pre>
+<p>以及面之间的相对几何关系。</p>
+<pre class="cpp"><code>struct FaceRelation
+{
+    double distance;
+
+    double axis_angle;
+
+    double axis_distance;
+
+    bool is_parallel;
+    bool is_coaxial;
+    bool is_adjacent;
+};</code></pre>
+<p>这样就得到了一张带有丰富属性的图。</p>
+<p>这种数据结构在机械特征识别领域有一个专门的名称：</p>
+<p><strong>Attributed Adjacency Graph（AAG，属性邻接图）。</strong></p>
+<h2 id="如何与-attention-结合">如何与 Attention 结合？</h2>
+<p>普通 Transformer 的公式为：</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mi>t</mi><mi>t</mi><mi>e</mi><mi>n</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi><mo>=</mo><mi>S</mi><mi>o</mi><mi>f</mi><mi>t</mi><mi>m</mi><mi>a</mi><mi>x</mi><mrow><mo stretchy="true" form="prefix">(</mo><mfrac><mrow><mi>Q</mi><msup><mi>K</mi><mi>T</mi></msup></mrow><msqrt><msub><mi>d</mi><mi>k</mi></msub></msqrt></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mi>V</mi></mrow><annotation encoding="application/x-tex">Attention=Softmax\left(\frac{QK^T}{\sqrt{d_k}}\right)V</annotation></semantics></math></p>
+<p>可以进一步引入几何与拓扑信息：</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mi>t</mi><mi>t</mi><mi>e</mi><mi>n</mi><mi>t</mi><mi>i</mi><mi>o</mi><mi>n</mi><mo>=</mo><mi>S</mi><mi>o</mi><mi>f</mi><mi>t</mi><mi>m</mi><mi>a</mi><mi>x</mi><mrow><mo stretchy="true" form="prefix">(</mo><mfrac><mrow><mi>Q</mi><msup><mi>K</mi><mi>T</mi></msup></mrow><msqrt><msub><mi>d</mi><mi>k</mi></msub></msqrt></mfrac><mo>+</mo><msub><mi>B</mi><mrow><mi>t</mi><mi>o</mi><mi>p</mi><mi>o</mi></mrow></msub><mo>+</mo><msub><mi>B</mi><mrow><mi>g</mi><mi>e</mi><mi>o</mi></mrow></msub><mo stretchy="true" form="postfix">)</mo></mrow><mi>V</mi></mrow><annotation encoding="application/x-tex">Attention=Softmax\left(\frac{QK^T}{\sqrt{d_k}}+B_{topo}+B_{geo}\right)V</annotation></semantics></math></p>
+<p>其中：</p>
+<table>
+<thead>
+<tr class="header">
+<th>矩阵</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><msup><mi>K</mi><mi>T</mi></msup></mrow><annotation encoding="application/x-tex">QK^T</annotation></semantics></math></td>
+<td>模型学习得到的面间匹配分数</td>
+</tr>
+<tr class="even">
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>B</mi><mrow><mi>t</mi><mi>o</mi><mi>p</mi><mi>o</mi></mrow></msub><annotation encoding="application/x-tex">B_{topo}</annotation></semantics></math></td>
+<td>拓扑关系产生的偏置</td>
+</tr>
+<tr class="odd">
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>B</mi><mrow><mi>g</mi><mi>e</mi><mi>o</mi></mrow></msub><annotation encoding="application/x-tex">B_{geo}</annotation></semantics></math></td>
+<td>几何关系产生的偏置</td>
+</tr>
+<tr class="even">
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>V</mi><annotation encoding="application/x-tex">V</annotation></semantics></math></td>
+<td>各个面能够提供的特征信息</td>
+</tr>
+</tbody>
+</table>
+<p>例如：</p>
+<ul>
+<li>两个面是否直接相邻。</li>
+<li>两个面之间的最短拓扑路径有多长。</li>
+<li>两个面之间的公共边是什么曲线。</li>
+<li>两个面之间的连接是凹、凸还是光滑。</li>
+<li>两个圆柱面是否同轴。</li>
+</ul>
+<p>这些信息可以经过可训练的编码器，参与注意力分数计算。</p>
+<pre class="python"><code>scores = Q @ K.T / math.sqrt(d)
+
+scores += topology_bias
+scores += geometry_bias
+
+attention = torch.softmax(scores, dim=-1)
+
+output = attention @ V</code></pre>
+<p>这就是一种 Graph Transformer 的设计思路。</p>
+<p>上面的公式是便于理解的工程示意。BRepFormer 论文中也明确提出，将边特征和拓扑特征编码成偏置加入 Transformer，以增强对 B-Rep 几何约束的表达。<a href="https://arxiv.org/abs/2504.07378">〔BRepFormer〕</a></p>
+<h1 id="六神经网络如何训练输入目标和损失是什么"><b>六、</b>神经网络如何训练？输入、目标和损失是什么？</h1>
+<p>这是你之前一直关心的问题。</p>
+<p>假设现在要开发一个机械加工特征识别模型。</p>
+<h2 id="任务一语义分割semantic-segmentation">任务一：语义分割（Semantic Segmentation）</h2>
+<p>目标是判断每个面属于什么加工特征。</p>
+<p>假设一个 Body 有100个面，定义以下类别。</p>
+<table>
+<thead>
+<tr class="header">
+<th style="text-align: right;">Label</th>
+<th>特征</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">0</td>
+<td>基体</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">1</td>
+<td>通孔</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">2</td>
+<td>盲孔</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">3</td>
+<td>沉孔</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">4</td>
+<td>倒角</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">5</td>
+<td>圆角</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">6</td>
+<td>矩形槽</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">7</td>
+<td>型腔</td>
+</tr>
+</tbody>
+</table>
+<p>训练数据可能如下：</p>
+<table>
+<thead>
+<tr class="header">
+<th>Face</th>
+<th>输入几何信息</th>
+<th style="text-align: right;">目标标签</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>F1</td>
+<td>Plane 等属性</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td>F2</td>
+<td>Cylinder 等属性</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr class="odd">
+<td>F3</td>
+<td>Plane 等属性</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr class="even">
+<td>F4</td>
+<td>Cylinder 等属性</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr class="odd">
+<td>F5</td>
+<td>Plane 等属性</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td>F6</td>
+<td>Cone 等属性</td>
+<td style="text-align: right;">4</td>
+</tr>
+<tr class="odd">
+<td>F7</td>
+<td>Torus 等属性</td>
+<td style="text-align: right;">5</td>
+</tr>
+</tbody>
+</table>
+<p>整个神经网络的计算过程：</p>
+<figure><div class="seq"><span class="box ">100个 Face</span><div class="arrow">↓</div><span class="box ">几何特征编码</span></div><div class="into">↙</div><div class="row"><span class="box green">100 × 256 特征矩阵</span><span class="box green">拓扑与边信息</span></div><div class="arrow">↘　　　↙</div><div class="seq"><span class="box blue">Graph Transformer</span><div class="arrow">↓</div><span class="box ">100 × 256 上下文特征</span><div class="arrow">↓</div><span class="box ">Linear 256到8</span></div><div class="into">↙</div><div class="row"><span class="box green">100 × 8 分类分数</span><span class="box green">100个真实类别标签</span></div><div class="arrow">↘　　　↙</div><div class="seq"><span class="box red">CrossEntropyLoss</span><div class="arrow">↓</div><span class="box ">反向传播</span><div class="arrow">↓</div><span class="box ">更新模型参数</span></div></figure>
+<p>对应 PyTorch：</p>
+<pre class="python"><code># 100个面，每个面256维特征
+X = face_encoder(faces)
+
+# 融合面之间的关系
+Z = transformer(X, topology_bias)
+
+# 每个面预测8个类别
+logits = classifier(Z)
+
+print(logits.shape)
+
+# [100, 8]</code></pre>
+<p>训练目标：</p>
+<pre class="python"><code>target = torch.tensor([
+    0, 3, 3, 3, 0, 4, 5,
+    # ...
+])</code></pre>
+<p>损失函数：</p>
+<pre class="python"><code>loss = nn.CrossEntropyLoss()(
+    logits,
+    target
+)</code></pre>
+<p>反向传播：</p>
+<pre class="python"><code>optimizer.zero_grad()
+
+loss.backward()
+
+optimizer.step()</code></pre>
+<p><strong>和你之前手写 MNIST 数字识别的训练过程，本质上非常相似。</strong></p>
+<p>以前是判断一张图片属于0到9中的哪个数字。</p>
+<p>现在是判断一个面属于哪种机械特征。</p>
+<hr />
+<h2 id="任务二实例分割instance-segmentation">任务二：实例分割（Instance Segmentation）</h2>
+<p>仅仅完成上面的分类，对于实际 CAD 软件还不够。</p>
+<p>假设一个零件有三个盲孔，每个盲孔由两个面组成。</p>
+<table>
+<thead>
+<tr class="header">
+<th>Face</th>
+<th>几何类型</th>
+<th>语义类别</th>
+<th>实例编号</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>F1</td>
+<td>Cylinder</td>
+<td>盲孔</td>
+<td>Hole A</td>
+</tr>
+<tr class="even">
+<td>F2</td>
+<td>Plane</td>
+<td>盲孔</td>
+<td>Hole A</td>
+</tr>
+<tr class="odd">
+<td>F3</td>
+<td>Cylinder</td>
+<td>盲孔</td>
+<td>Hole B</td>
+</tr>
+<tr class="even">
+<td>F4</td>
+<td>Plane</td>
+<td>盲孔</td>
+<td>Hole B</td>
+</tr>
+<tr class="odd">
+<td>F5</td>
+<td>Cylinder</td>
+<td>盲孔</td>
+<td>Hole C</td>
+</tr>
+<tr class="even">
+<td>F6</td>
+<td>Plane</td>
+<td>盲孔</td>
+<td>Hole C</td>
+</tr>
+</tbody>
+</table>
+<p>只通过语义分类，模型知道这六个面都属于盲孔。</p>
+<p>但是不知道哪些面组成同一个盲孔。</p>
+<p>所以需要进一步学习面之间的归属关系。</p>
+<p>可以构造如下训练目标矩阵：</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Y</mi><mo>=</mo><mrow><mo stretchy="true" form="prefix">[</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>0</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd><mtd columnalign="center" style="text-align: center"><mn>1</mn></mtd></mtr></mtable><mo stretchy="true" form="postfix">]</mo></mrow></mrow><annotation encoding="application/x-tex">Y=\begin{bmatrix}
+1&amp;1&amp;0&amp;0&amp;0&amp;0\\
+1&amp;1&amp;0&amp;0&amp;0&amp;0\\
+0&amp;0&amp;1&amp;1&amp;0&amp;0\\
+0&amp;0&amp;1&amp;1&amp;0&amp;0\\
+0&amp;0&amp;0&amp;0&amp;1&amp;1\\
+0&amp;0&amp;0&amp;0&amp;1&amp;1
+\end{bmatrix}</annotation></semantics></math></p>
+<p>其中：</p>
+<ul>
+<li>1 表示两个面属于同一个特征实例。</li>
+<li>0 表示属于不同的特征实例。</li>
+</ul>
+<p>模型可以增加一个专门的关系预测层。</p>
+<pre class="python"><code>Z = transformer(X)
+
+H = instance_projection(Z)
+
+scores = H @ H.T
+
+# [100, 100]
+
+loss_instance = nn.BCEWithLogitsLoss()(
+    scores,
+    target_matrix
+)</code></pre>
+<p>这是一个简化的实现方案。推理时还需要结合阈值、聚类或其他分组算法形成最终特征实例。</p>
+<p>这里要注意区分两个矩阵：</p>
+<table>
+<thead>
+<tr class="header">
+<th>矩阵</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Attention Matrix</td>
+<td>模型内部决定如何交换信息</td>
+</tr>
+<tr class="even">
+<td>Instance Matrix</td>
+<td>最终预测两个面是否属于同一个特征</td>
+</tr>
+</tbody>
+</table>
+<p>虽然都是100×100的矩阵，但用途不同。</p>
+<p><strong>这类任务已经有真实论文和公开数据集，并非仅仅停留在理论设想。</strong></p>
+<h1 id="七有哪些真正相关的论文"><b>七、</b>有哪些真正相关的论文？</h1>
+<p>下面几篇是我认为最值得你阅读的。</p>
+<h2 id="brepformer2025">1. BRepFormer（2025）★★★★★</h2>
+<p><strong>BRepFormer: Transformer-Based B-rep Geometric Feature Recognition</strong></p>
+<p><a href="https://arxiv.org/abs/2504.07378">论文原文</a></p>
+<p><a href="https://arxiv.org/pdf/2504.07378">PDF 下载</a></p>
+<p>这是与你刚才提出的问题最直接相关的一篇论文。</p>
+<p>论文的主要思路：</p>
+<ul>
+<li>直接处理 CAD B-Rep 模型。</li>
+<li>对 Face 和 Edge 分别编码。</li>
+<li>使用 CNN 提取参数域几何特征。</li>
+<li>使用 Transformer 建立特征之间的联系。</li>
+<li>将拓扑信息和边信息加入 Attention。</li>
+<li>使用分类网络识别几何特征。</li>
+</ul>
+<p>作者还构建了一个包含20,000个 B-Rep 模型的复杂特征数据集 CBF。<a href="https://arxiv.org/abs/2504.07378">〔BRepFormer〕</a></p>
+<h3 id="论文实验结果">论文实验结果</h3>
+<p>在 MFInstSeg 数据集上，论文 Table 3 给出了以下结果。</p>
+<table>
+<thead>
+<tr class="header">
+<th>模型</th>
+<th style="text-align: right;">Accuracy</th>
+<th style="text-align: right;">mIoU</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>GATv2</td>
+<td style="text-align: right;">95.90%</td>
+<td style="text-align: right;">93.03%</td>
+</tr>
+<tr class="even">
+<td>GIN</td>
+<td style="text-align: right;">98.14%</td>
+<td style="text-align: right;">96.52%</td>
+</tr>
+<tr class="odd">
+<td>DeeperGCN</td>
+<td style="text-align: right;">99.03%</td>
+<td style="text-align: right;">98.31%</td>
+</tr>
+<tr class="even">
+<td>AAGNet</td>
+<td style="text-align: right;">99.15%</td>
+<td style="text-align: right;">98.45%</td>
+</tr>
+<tr class="odd">
+<td>MFTRNet</td>
+<td style="text-align: right;">99.56%</td>
+<td style="text-align: right;">98.43%</td>
+</tr>
+<tr class="even">
+<td><strong>BRepFormer</strong></td>
+<td style="text-align: right;"><strong>99.62%</strong></td>
+<td style="text-align: right;"><strong>98.74%</strong></td>
+</tr>
+</tbody>
+</table>
+<p>该数据集包含62,495个 CAD 模型和24类加工特征。以上为论文报告的测试结果。<a href="https://arxiv.org/abs/2504.07378">〔BRepFormer〕</a></p>
+<p>但这里需要特别注意：</p>
+<p><strong>99.62%的面分类准确率，不代表能够正确恢复99.62%的真实工业零件，也不代表能够恢复完整的 CAD 建模历史。</strong></p>
+<p>而且从数据来看，传统图神经网络 AAGNet 的表现已经非常接近 Transformer，这也说明 Transformer 并非所有场景下的唯一选择。</p>
+<hr />
+<h2 id="brepmfr2024">2. BrepMFR（2024）★★★★★</h2>
+<p><strong>BrepMFR: Enhancing machining feature recognition in B-rep models through deep learning and domain adaptation</strong></p>
+<p><a href="https://www.sciencedirect.com/science/article/pii/S0167839624000529">论文原文</a></p>
+<p>发表期刊：Computer Aided Geometric Design。</p>
+<p>这篇论文尤其值得你关注，因为它研究了一个真正影响工业落地的问题：</p>
+<p><strong>在自动生成的 CAD 训练数据中表现优秀的模型，为什么放到真实工业 CAD 模型中就不行了？</strong></p>
+<p>作者提出：</p>
+<ul>
+<li>将 B-Rep 转换成图结构。</li>
+<li>编码局部几何和全局拓扑信息。</li>
+<li>使用 Transformer 和图注意力机制。</li>
+<li>通过迁移学习和领域适应改善真实 CAD 模型上的表现。</li>
+</ul>
+<p>论文构建了涵盖24种典型加工特征的合成数据集。<a href="https://www.sciencedirect.com/science/article/pii/S0167839624000529">〔BrepMFR〕</a></p>
+<p>对于你实际从事的 STEP 数据转换业务，这篇论文的工程价值可能比单纯追求识别准确率更大。</p>
+<hr />
+<h2 id="aagnet2024">3. AAGNet（2024）★★★★★</h2>
+<p><strong>AAGNet: A graph neural network towards multi-task machining feature recognition</strong></p>
+<p><a href="https://www.sciencedirect.com/science/article/pii/S0736584523001369">论文原文</a></p>
+<p><a href="https://github.com/whjdark/AAGNet">GitHub 开源代码</a></p>
+<p>这篇论文使用图神经网络，同时解决三个任务：</p>
+<table>
+<thead>
+<tr class="header">
+<th>任务</th>
+<th>解决的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Semantic Segmentation</td>
+<td>每个面属于什么加工特征</td>
+</tr>
+<tr class="even">
+<td>Instance Segmentation</td>
+<td>哪些面属于同一个加工特征</td>
+</tr>
+<tr class="odd">
+<td>Bottom Face Segmentation</td>
+<td>哪些面属于加工特征的底面</td>
+</tr>
+</tbody>
+</table>
+<p>特别重要的是，作者公开了 MFInstSeg 数据集，包含超过6万个 STEP 文件及对应的加工特征实例标注。<a href="https://www.sciencedirect.com/science/article/pii/S0736584523001369">〔论文〕</a><a href="https://github.com/whjdark/AAGNet">〔代码〕</a></p>
+<p><strong>如果你打算真正动手开发，我建议优先研究这个项目。</strong></p>
+<p>因为你可以直接研究：</p>
+<ul>
+<li>STEP 文件如何读取。</li>
+<li>B-Rep 如何转换成图。</li>
+<li>Face 和 Edge 如何编码。</li>
+<li>标签如何组织。</li>
+<li>损失函数如何设计。</li>
+<li>训练过程如何实现。</li>
+</ul>
+<p>这些都是非常实际的开发问题。</p>
+<hr />
+<h2 id="brepmae2026">4. BRepMAE（2026）★★★★</h2>
+<p><strong>BRepMAE: Self-Supervised Masked BRep Autoencoders for Machining Feature Recognition</strong></p>
+<p><a href="https://arxiv.org/abs/2602.22701">论文原文</a></p>
+<p>这篇论文涉及另外一个非常值得关注的方向：<strong>B-Rep 自监督学习</strong>。<a href="https://arxiv.org/abs/2602.22701">〔BRepMAE〕</a></p>
+<p>可以类比语言模型的预训练。</p>
+<p>假设有一个100个面的零件，训练时遮挡其中部分面的信息，让模型利用剩余信息学习恢复被遮挡的内容。</p>
+<p>这种思路的价值在于，可以利用大量没有人工加工特征标签的 CAD 数据进行预训练，再使用少量标注数据进行下游任务训练。</p>
+<p>对于拥有大量 STEP 测试文件的 CAD 厂商，这个方向很有吸引力。</p>
+<h1 id="八结合你的工作还有哪些问题值得使用-ai-解决"><b>八、</b>结合你的工作，还有哪些问题值得使用 AI 解决？</h1>
+<p>除了已经有大量研究的加工特征识别，我认为下面几个方向与你目前的 PK ↔︎ STEP 工作结合得更加紧密。</p>
+<p>以下是我基于你的工作提出的研究方向，部分仍需要实验验证。</p>
+<h2 id="方向一step-导入后的特征恢复">方向一：STEP 导入后的特征恢复</h2>
+<figure><div class="lr"><span class="box ">STEP</span><span>→</span><span class="box ">Parasolid</span><span>→</span><span class="box ">AI 特征识别</span><span>→</span><span class="box ">几何内核验证</span><span>→</span><span class="box ">可编辑特征</span></div></figure>
+<p>例如原始 STEP 模型只有一组面。</p>
+<p>AI 将其中10个面识别为5个孔，再通过 Parasolid 精确计算：</p>
+<ul>
+<li>孔的位置。</li>
+<li>孔的方向。</li>
+<li>孔的直径。</li>
+<li>孔的深度。</li>
+<li>是否贯穿。</li>
+<li>是否存在沉孔结构。</li>
+</ul>
+<p>最后形成类似的数据结构：</p>
+<pre class="cpp"><code>struct HoleFeature
+{
+    std::vector&lt;PK_FACE_t&gt; faces;
+
+    Point3D center;
+    Vector3D axis;
+
+    double diameter;
+    double depth;
+
+    bool through;
+};</code></pre>
+<p>进一步可以支持智能选面、批量修改孔径或者重建可编辑特征。</p>
+<hr />
+<h2 id="方向二step-转换错误预测">方向二：STEP 转换错误预测</h2>
+<p>这是我认为与你现有工作最贴近的方向之一。</p>
+<p>假设你们拥有大量 STEP 转 Parasolid 的历史测试文件，并且能够记录转换结果。</p>
+<table>
+<thead>
+<tr class="header">
+<th>STEP 文件</th>
+<th>几何信息</th>
+<th>转换结果</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A.step</td>
+<td>100个面</td>
+<td>Success</td>
+</tr>
+<tr class="even">
+<td>B.step</td>
+<td>300个面</td>
+<td>Self Intersection</td>
+</tr>
+<tr class="odd">
+<td>C.step</td>
+<td>500个面</td>
+<td>Invalid Loop</td>
+</tr>
+<tr class="even">
+<td>D.step</td>
+<td>200个面</td>
+<td>Sewing Failed</td>
+</tr>
+<tr class="odd">
+<td>E.step</td>
+<td>800个面</td>
+<td>Tolerance Error</td>
+</tr>
+</tbody>
+</table>
+<p>如果进一步可以追踪错误对应的具体面，就能够构建面级别训练数据。</p>
+<p>例如：</p>
+<pre class="python"><code>target = [
+    0,  # 正常
+    0,
+    0,
+    1,  # 高风险面
+    0,
+    2,  # 拓扑异常风险
+]</code></pre>
+<p>预期能够实现：</p>
+<ul>
+<li>STEP 导入失败风险预测。</li>
+<li>高风险 Face 定位。</li>
+<li>异常几何分类。</li>
+<li>潜在容差问题识别。</li>
+<li>针对不同模型推荐后续检查策略。</li>
+</ul>
+<p>最终仍然需要使用 Parasolid 的精确几何检查确认错误。</p>
+<p>这个方向的一个优势是，有机会直接利用现有转换程序和内核检查结果自动生成部分训练标签，降低人工标注成本。</p>
+<hr />
+<h2 id="方向三几何转换前后的-face-匹配">方向三：几何转换前后的 Face 匹配</h2>
+<p>例如：</p>
+<figure><span class="box ">原始 Parasolid Body</span><div class="arrow">↙　　　　↘</div><div class="branch"><div>↓</div><div class="seq"><span class="box ">STEP Export</span><div class="arrow">↓</div><span class="box ">STEP Import</span><div class="arrow">↓</div><span class="box ">转换后的 Parasolid Body</span></div></div><div class="arrow">↘　　　　↙</div><div class="seq"><span class="box ">Face Correspondence</span><div class="arrow">↓</div><span class="box ">面匹配与差异分析</span></div></figure>
+<p>转换前：</p>
+<pre class="cpp"><code>Body_A : 100 Faces</code></pre>
+<p>转换后：</p>
+<pre class="cpp"><code>Body_B : 103 Faces</code></pre>
+<p>可能发生：</p>
+<ul>
+<li>Face Tag 全部改变。</li>
+<li>Face 顺序改变。</li>
+<li>一个 Face 被分成多个 Face。</li>
+<li>多个 Face 合并成一个。</li>
+<li>解析曲面变为 B-Spline。</li>
+<li>参数域发生变化。</li>
+</ul>
+<p>这时候需要知道原始模型中的某一个面，对应转换后模型中的哪些面。</p>
+<p>可以考虑使用两个 B-Rep 编码器配合 Cross-Attention。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><mo>=</mo><msub><mi>X</mi><mi>A</mi></msub><msub><mi>W</mi><mi>Q</mi></msub></mrow><annotation encoding="application/x-tex">Q=X_AW_Q</annotation></semantics></math></p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>=</mo><msub><mi>X</mi><mi>B</mi></msub><msub><mi>W</mi><mi>K</mi></msub></mrow><annotation encoding="application/x-tex">K=X_BW_K</annotation></semantics></math></p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><msub><mi>X</mi><mi>B</mi></msub><msub><mi>W</mi><mi>V</mi></msub></mrow><annotation encoding="application/x-tex">V=X_BW_V</annotation></semantics></math></p>
+<p>得到跨模型的匹配分数矩阵：</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>∈</mo><msup><mi>ℝ</mi><mrow><mn>100</mn><mo>×</mo><mn>103</mn></mrow></msup></mrow><annotation encoding="application/x-tex">S\in\mathbb{R}^{100\times103}</annotation></semantics></math></p>
+<p>进一步训练专门的匹配预测网络，并处理一对多、多对一和无匹配情况。</p>
+<p>这个能力可能用于：</p>
+<ul>
+<li>STEP 转换质量验证。</li>
+<li>PMI 关联关系检查。</li>
+<li>颜色和属性映射检查。</li>
+<li>模型版本差异分析。</li>
+<li>拓扑命名问题辅助处理。</li>
+</ul>
+<p>我个人非常看好这个方向，因为它可以直接服务于 CAD 数据交换工作。</p>
+<hr />
+<h2 id="方向四机械零件相似性搜索">方向四：机械零件相似性搜索</h2>
+<p>将整个 Body 编码为一个固定长度的向量。</p>
+<pre class="python"><code>body_embedding.shape
+
+# [512]</code></pre>
+<p>然后使用向量相似度检索：</p>
+<pre class="python"><code>similarity = cosine_similarity(
+    body_A,
+    body_B
+)</code></pre>
+<p>可以实现：</p>
+<ul>
+<li>上传一个 STEP，搜索相似的历史零件。</li>
+<li>查找企业内部重复设计。</li>
+<li>搜索具有相似加工结构的零件。</li>
+<li>查询与当前转换失败模型结构相似的历史案例。</li>
+</ul>
+<h1 id="九如果是我我会怎么开始这个项目"><b>九、</b>如果是我，我会怎么开始这个项目？</h1>
+<p>考虑到你已经有 Parasolid、STEP、C++ 开发基础，并且最近正在学习 PyTorch，我建议按照以下路线实践。</p>
+<table>
+<thead>
+<tr class="header">
+<th>阶段</th>
+<th>开发内容</th>
+<th>难度</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>第一阶段</td>
+<td>使用 Parasolid 提取 Face、Edge、邻接关系</td>
+<td>★★</td>
+</tr>
+<tr class="even">
+<td>第二阶段</td>
+<td>将 B-Rep 转换为 Python Tensor 数据</td>
+<td>★★</td>
+</tr>
+<tr class="odd">
+<td>第三阶段</td>
+<td>自动生成简单带孔零件及标签</td>
+<td>★★</td>
+</tr>
+<tr class="even">
+<td>第四阶段</td>
+<td>使用 MLP 实现单个面的分类</td>
+<td>★★</td>
+</tr>
+<tr class="odd">
+<td>第五阶段</td>
+<td>加入 Self-Attention</td>
+<td>★★★</td>
+</tr>
+<tr class="even">
+<td>第六阶段</td>
+<td>加入拓扑邻接和边属性</td>
+<td>★★★★</td>
+</tr>
+<tr class="odd">
+<td>第七阶段</td>
+<td>加入 UV Grid 和 CNN</td>
+<td>★★★★</td>
+</tr>
+<tr class="even">
+<td>第八阶段</td>
+<td>使用真实 STEP 数据进行验证</td>
+<td>★★★★★</td>
+</tr>
+</tbody>
+</table>
+<p>尤其建议做一个对照实验。</p>
+<table>
+<thead>
+<tr class="header">
+<th>实验</th>
+<th>模型输入</th>
+<th>目的</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>实验A</td>
+<td>单个 Face + MLP</td>
+<td>验证仅靠自身几何属性能识别多少特征</td>
+</tr>
+<tr class="even">
+<td>实验B</td>
+<td>所有 Face + Transformer</td>
+<td>验证面之间的上下文是否有帮助</td>
+</tr>
+<tr class="odd">
+<td>实验C</td>
+<td>Transformer + 拓扑关系</td>
+<td>验证拓扑信息的价值</td>
+</tr>
+<tr class="even">
+<td>实验D</td>
+<td>CNN + Transformer + 拓扑</td>
+<td>验证完整几何编码的价值</td>
+</tr>
+<tr class="odd">
+<td>实验E</td>
+<td>传统几何规则</td>
+<td>对比深度学习与传统算法</td>
+</tr>
+</tbody>
+</table>
+<p>如果实验数据设计合理，这个过程甚至能够成为一个研究课题。</p>
+<h1 id="十我对你个人技术发展方向的建议"><b>十、</b>我对你个人技术发展方向的建议</h1>
+<p>你之前问过我一个问题：</p>
+<blockquote>
+<p>现在主要做 PK 和 STEP 相互转换，在 AI 时代如何拓展自己的工作，具备个体价值？</p>
+</blockquote>
+<p>我现在认为，<strong>B-Rep 几何深度学习（Geometric Deep Learning）是非常适合你现有技术积累的方向之一。</strong></p>
+<p>它需要以下几种能力同时存在：</p>
+<table>
+<thead>
+<tr class="header">
+<th>技术能力</th>
+<th>你目前的积累</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>C++ 工程开发</td>
+<td>已具备</td>
+</tr>
+<tr class="even">
+<td>STEP 文件解析</td>
+<td>已具备</td>
+</tr>
+<tr class="odd">
+<td>Parasolid 几何内核</td>
+<td>已具备相关经验</td>
+</tr>
+<tr class="even">
+<td>B-Rep 拓扑结构</td>
+<td>已具备相关经验</td>
+</tr>
+<tr class="odd">
+<td>曲线曲面数学</td>
+<td>有工作基础</td>
+</tr>
+<tr class="even">
+<td>MLP 与反向传播</td>
+<td>正在掌握</td>
+</tr>
+<tr class="odd">
+<td>PyTorch</td>
+<td>正在学习</td>
+</tr>
+<tr class="even">
+<td>Transformer</td>
+<td>正在学习</td>
+</tr>
+<tr class="odd">
+<td>图神经网络</td>
+<td>下一阶段</td>
+</tr>
+</tbody>
+</table>
+<p>建议接下来重点阅读三份资料：</p>
+<ol type="1">
+<li><strong><a href="https://github.com/rasbt/LLMs-from-scratch">从零构建大模型</a></strong> — 掌握 Transformer 的计算原理。</li>
+<li><strong><a href="https://github.com/whjdark/AAGNet">AAGNet</a></strong> — 掌握 STEP 和 B-Rep 如何进入神经网络。</li>
+<li><strong><a href="https://arxiv.org/pdf/2504.07378">BRepFormer</a></strong> — 掌握 Transformer 如何应用于 CAD 几何理解。</li>
+</ol>
+<p>这三份资料正好能够将你最近学习的神经网络知识与你过去几年的 CAD 开发经验连接起来。</p>
+</main></body></html>
